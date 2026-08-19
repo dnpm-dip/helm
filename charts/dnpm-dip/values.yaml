@@ -62,12 +62,51 @@ site:
   # -- Human readable site name, e.g. "Tuebingen"
   name: ""
 
-## @section Backend
+## @section Backend (api-gateway)
 
 backend:
-  # -- Browser-facing base URL of the backend API. Empty derives it from
-  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/api).
+  # -- Public API URL ("" = <global.dnpm.hostname>/api). Must match what the
+  # broker knows about this site
   publicUrl: ""
+  connector:
+    # -- Peer topology: broker (hub and spoke, the DNPM default) or peer2peer
+    type: broker
+    broker:
+      # -- Broker base URL ("" = the in-chart forward proxy when enabled)
+      baseUrl: ""
+      # -- Minutes between peer list refreshes (0 = fetch once at boot)
+      updatePeriodMinutes: 30
+    # -- Request timeout in seconds ("" = the application default of 10)
+    timeoutSeconds: ""
+    # -- Peers for connector.type=peer2peer: {id, name, baseUrl} entries
+    peers: []
+  play:
+    # -- Maximum in-memory request buffer (raise it for large ETL uploads)
+    maxMemoryBuffer: 2MB
+    # -- Allowed Host headers ([] = the filter stays disabled, as behind a proxy)
+    allowedHosts: []
+  logging:
+    # -- Root log level
+    level: INFO
+    file:
+      # -- Also write a rolling log file into the data volume. Off by default:
+      # in Kubernetes the console appender is what a log collector reads
+      enabled: false
+      # -- Days of rolled files to keep
+      maxHistory: 30
+      # -- Total size cap for rolled files
+      totalSizeCap: 3GB
+  # -- Raw overrides for the three mounted files. Note the distinction from
+  # backend.config (Task 7), which holds literal environment variables
+  configFiles:
+    # -- Raw config.xml content, replacing the generated one ("" = generated)
+    configXml: ""
+    # -- Raw production.conf content ("" = generated)
+    productionConf: ""
+    # -- Raw logback.xml content ("" = generated)
+    logbackXml: ""
+  # -- Existing ConfigMap providing all three files, replacing the generated one
+  existingConfigMap: ""
 
 ## @section Portal
 
@@ -75,6 +114,13 @@ portal:
   # -- Browser-facing base URL of the portal. Empty derives it from
   # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/).
   publicUrl: ""
+
+## @section Broker forward proxy
+
+brokerProxy:
+  # -- Deploy the in-chart broker forward proxy. Task 11 owns the rest of
+  # this section (image, TLS, ports)
+  enabled: true
 
 ## @section Authup (subchart)
 

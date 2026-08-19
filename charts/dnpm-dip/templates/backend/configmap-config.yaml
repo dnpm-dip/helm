@@ -1,0 +1,144 @@
+{{/*
+Broker base URL for config.xml's <Broker> element: an explicit
+backend.connector.broker.baseUrl wins, otherwise it resolves to the in-chart
+forward proxy Service when brokerProxy.enabled. Renders "" when neither is
+set (caught by the validation below before this template is ever reached).
+*/}}
+{{- define "dnpm.backend.brokerBaseUrl" -}}
+{{- if .Values.backend.connector.broker.baseUrl -}}
+{{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.connector.broker.baseUrl "context" .) -}}
+{{- else if .Values.brokerProxy.enabled -}}
+{{- printf "http://%s:9010" (include "dnpm.brokerProxy.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The three files the api-gateway entrypoint passes unconditionally
+(-Dconfig.file, -Dlogger.file, -Ddnpm.dip.config.file). Skipped entirely
+when backend.existingConfigMap points at a caller-supplied ConfigMap with
+the same three keys.
+*/}}
+{{- if not .Values.backend.existingConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dnpm.backend.fullname" . }}-config
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "backend") | nindent 4 }}
+  {{- with include "dnpm.annotations" (dict "context" $) }}
+  annotations: {{- . | nindent 4 }}
+  {{- end }}
+data:
+  config.xml: |
+    {{- if .Values.backend.configFiles.configXml }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.configFiles.configXml "context" .) | nindent 4 }}
+    {{- else }}
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Config>
+      <Connector>
+    {{- if eq .Values.backend.connector.type "broker" }}
+        <Broker baseURL="{{ include "dnpm.backend.brokerBaseUrl" . }}"/>
+      {{- if gt (int .Values.backend.connector.broker.updatePeriodMinutes) 0 }}
+        <UpdatePeriod minutes="{{ .Values.backend.connector.broker.updatePeriodMinutes }}"/>
+      {{- end }}
+    {{- else }}
+      {{- range .Values.backend.connector.peers }}
+        <Peer id="{{ .id }}" name="{{ .name }}" baseUrl="{{ .baseUrl }}"/>
+      {{- end }}
+    {{- end }}
+    {{- if .Values.backend.connector.timeoutSeconds }}
+        <Timeout seconds="{{ .Values.backend.connector.timeoutSeconds }}"/>
+    {{- end }}
+      </Connector>
+    </Config>
+    {{- end }}
+  production.conf: |
+    {{- if .Values.backend.configFiles.productionConf }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.configFiles.productionConf "context" .) | nindent 4 }}
+    {{- else }}
+    include "application"
+
+
+    play {
+
+      http.secret.key = ${?APPLICATION_SECRET}
+
+      http.parser.maxMemoryBuffer={{ .Values.backend.play.maxMemoryBuffer }}
+
+      server {
+        http {
+          port = ${?http.port}
+        }
+      }
+
+      filters {
+
+        enabled += "play.filters.cors.CORSFilter"
+
+    {{- if .Values.backend.play.allowedHosts }}
+
+        hosts {
+          allowed = [{{ range $i, $h := .Values.backend.play.allowedHosts }}{{ if $i }}, {{ end }}"{{ $h }}"{{ end }}]
+        }
+    {{- else }}
+
+        disabled += "play.filters.hosts.AllowedHostsFilter"
+    {{- end }}
+        disabled += "play.filters.csrf.CSRFFilter"
+
+        cors {
+          pathPrefixes = ["/"]
+          allowedOrigins = null
+          allowedHttpMethods = null
+          allowedHttpHeaders = null
+          preflightMaxAge = 3 days
+        }
+
+      }
+
+    }
+    {{- end }}
+  logback.xml: |
+    {{- if .Values.backend.configFiles.logbackXml }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.configFiles.logbackXml "context" .) | nindent 4 }}
+    {{- else }}
+    <?xml version="1.0" encoding="utf-8"?>
+
+    <configuration scan="true">
+
+      <property name="LOG_DIR"  value="/dnpm_data/logs"/>
+      <property name="LOG_FILE" value="dnpm-dip-backend"/>
+
+      <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+          <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+      </appender>
+    {{- if .Values.backend.logging.file.enabled }}
+
+      <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${LOG_FILE}.log</file>
+
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+          <fileNamePattern>${LOG_DIR}/${LOG_FILE}-%d{yyyy-MM-dd}.log</fileNamePattern>
+
+          <maxHistory>{{ .Values.backend.logging.file.maxHistory }}</maxHistory>
+          <totalSizeCap>{{ .Values.backend.logging.file.totalSizeCap }}</totalSizeCap>
+        </rollingPolicy>
+
+        <encoder>
+          <pattern>%d [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+      </appender>
+    {{- end }}
+
+      <root level="{{ .Values.backend.logging.level }}">
+        <appender-ref ref="STDOUT"/>
+    {{- if .Values.backend.logging.file.enabled }}
+        <appender-ref ref="FILE"/>
+    {{- end }}
+      </root>
+
+    </configuration>
+    {{- end }}
+{{- end }}

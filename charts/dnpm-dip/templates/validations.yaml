@@ -81,3 +81,15 @@ heading rather than interleaving.
 {{- if and (include "dnpm.authup.enabled" .) (not .Values.authup.auth.systemClientEnabled) -}}
 {{- fail "dnpm-dip: authup.auth.systemClientEnabled must stay true; the backend authenticates as the system client" -}}
 {{- end -}}
+
+{{/* -- Backend connector -- */}}
+
+{{- if not (has .Values.backend.connector.type (list "broker" "peer2peer")) -}}
+{{- fail (printf "dnpm-dip: backend.connector.type must be broker or peer2peer (got %q)" .Values.backend.connector.type) -}}
+{{- end -}}
+{{- if and (eq .Values.backend.connector.type "peer2peer") (not .Values.backend.connector.peers) -}}
+{{- fail "dnpm-dip: backend.connector.type=peer2peer requires backend.connector.peers ({id, name, baseUrl} entries)" -}}
+{{- end -}}
+{{- if and (eq .Values.backend.connector.type "broker") (not .Values.brokerProxy.enabled) (not .Values.backend.connector.broker.baseUrl) -}}
+{{- fail "dnpm-dip: the broker connector needs brokerProxy.enabled=true or an explicit backend.connector.broker.baseUrl" -}}
+{{- end -}}
