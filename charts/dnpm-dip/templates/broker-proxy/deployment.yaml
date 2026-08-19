@@ -1,0 +1,76 @@
+{{- if .Values.brokerProxy.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dnpm.brokerProxy.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "broker-proxy") | nindent 4 }}
+  annotations: {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  replicas: {{ .Values.brokerProxy.replicaCount }}
+  selector:
+    matchLabels: {{- include "dnpm.matchLabels" (dict "context" $ "component" "broker-proxy") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "dnpm.labels" (dict "context" $ "component" "broker-proxy") | nindent 8 }}
+        {{- if .Values.brokerProxy.podLabels }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.podLabels "context" $) | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- if not .Values.brokerProxy.disableRestartOnChanges }}
+        checksum/config: {{ include (print $.Template.BasePath "/broker-proxy/configmap.yaml") . | sha256sum }}
+        {{- if include "dnpm.brokerProxy.renderSecret" . }}
+        checksum/secret: {{ include (print $.Template.BasePath "/broker-proxy/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.brokerProxy.podAnnotations }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.podAnnotations "context" $) | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "dnpm.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "dnpm.images.pullSecrets" (dict "images" (list .Values.brokerProxy.image) "global" .Values.global "context" $) | nindent 6 }}
+      {{- if .Values.brokerProxy.podSecurityContext.enabled }}
+      securityContext: {{- include "dnpm.podSecurityContext" .Values.brokerProxy.podSecurityContext | nindent 8 }}
+      {{- end }}
+      {{- if .Values.brokerProxy.priorityClassName }}
+      priorityClassName: {{ .Values.brokerProxy.priorityClassName }}
+      {{- end }}
+      {{- if .Values.brokerProxy.hostAliases }}
+      hostAliases: {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.hostAliases "context" $) | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.brokerProxy.terminationGracePeriodSeconds }}
+      {{- if .Values.brokerProxy.affinity }}
+      affinity: {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.affinity "context" $) | nindent 8 }}
+      {{- else if .Values.brokerProxy.podAntiAffinityPreset }}
+      affinity: {{- include "dnpm.affinity" (dict "context" $ "component" "broker-proxy" "preset" .Values.brokerProxy.podAntiAffinityPreset) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.brokerProxy.nodeSelector }}
+      nodeSelector: {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.nodeSelector "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.brokerProxy.tolerations }}
+      tolerations: {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.tolerations "context" $) | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: broker-proxy
+          image: {{ include "dnpm.images.image" (dict "imageRoot" .Values.brokerProxy.image "global" .Values.global "chart" .Chart) }}
+          imagePullPolicy: {{ .Values.brokerProxy.image.pullPolicy }}
+          {{- if .Values.brokerProxy.containerSecurityContext.enabled }}
+          securityContext: {{- include "dnpm.containerSecurityContext" .Values.brokerProxy.containerSecurityContext | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: broker
+              containerPort: 9010
+              protocol: TCP
+          {{- if .Values.brokerProxy.resources }}
+          resources: {{- toYaml .Values.brokerProxy.resources | nindent 12 }}
+          {{- end }}
+          volumeMounts: {{- include "dnpm.brokerProxy.volumeMounts" . | nindent 12 }}
+            {{- if .Values.brokerProxy.extraVolumeMounts }}
+            {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.extraVolumeMounts "context" $) | nindent 12 }}
+            {{- end }}
+      volumes: {{- include "dnpm.brokerProxy.volumes" . | nindent 8 }}
+        {{- if .Values.brokerProxy.extraVolumes }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.extraVolumes "context" $) | nindent 8 }}
+        {{- end }}
+{{- end }}

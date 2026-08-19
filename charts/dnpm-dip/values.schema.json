@@ -1667,16 +1667,473 @@
       "additionalProperties": false,
       "description": "#",
       "properties": {
+        "affinity": {
+          "additionalProperties": true,
+          "description": "Affinity (overrides the anti-affinity preset when set)",
+          "required": [],
+          "title": "affinity"
+        },
+        "containerSecurityContext": {
+          "additionalProperties": true,
+          "description": "Container security context",
+          "properties": {
+            "allowPrivilegeEscalation": {
+              "default": false,
+              "required": [],
+              "title": "allowPrivilegeEscalation",
+              "type": "boolean"
+            },
+            "capabilities": {
+              "additionalProperties": false,
+              "properties": {
+                "drop": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "required": [],
+                        "type": "string"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "required": [],
+                  "title": "drop",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "drop"
+              ],
+              "title": "capabilities",
+              "type": "object"
+            },
+            "enabled": {
+              "default": true,
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "readOnlyRootFilesystem": {
+              "default": false,
+              "required": [],
+              "title": "readOnlyRootFilesystem",
+              "type": "boolean"
+            },
+            "runAsGroup": {
+              "default": 101,
+              "required": [],
+              "title": "runAsGroup",
+              "type": "integer"
+            },
+            "runAsNonRoot": {
+              "default": true,
+              "required": [],
+              "title": "runAsNonRoot",
+              "type": "boolean"
+            },
+            "runAsUser": {
+              "default": 101,
+              "required": [],
+              "title": "runAsUser",
+              "type": "integer"
+            },
+            "seccompProfile": {
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "default": "RuntimeDefault",
+                  "required": [],
+                  "title": "type",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "title": "seccompProfile",
+              "type": "object"
+            }
+          },
+          "required": [
+            "enabled",
+            "runAsNonRoot",
+            "runAsUser",
+            "runAsGroup",
+            "allowPrivilegeEscalation",
+            "capabilities",
+            "seccompProfile",
+            "readOnlyRootFilesystem"
+          ],
+          "title": "containerSecurityContext"
+        },
+        "disableRestartOnChanges": {
+          "default": false,
+          "description": "Skip the rolling restart when the config or certificate changes",
+          "required": [],
+          "title": "disableRestartOnChanges",
+          "type": "boolean"
+        },
         "enabled": {
           "default": true,
-          "description": "Deploy the in-chart broker forward proxy. Task 11 owns the rest of\nthis section (image, TLS, ports)",
+          "description": "Deploy the outbound proxy that handles client-certificate mTLS to the\nDNPM broker. Required for the broker connector unless\nbackend.connector.broker.baseUrl points at your own egress proxy",
           "required": [],
           "title": "enabled",
           "type": "boolean"
+        },
+        "extraVolumeMounts": {
+          "description": "Extra volume mounts (tpl-rendered)",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "extraVolumeMounts",
+          "type": "array"
+        },
+        "extraVolumes": {
+          "description": "Extra volumes (tpl-rendered)",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "extraVolumes",
+          "type": "array"
+        },
+        "hostAliases": {
+          "description": "Pod host aliases",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "hostAliases",
+          "type": "array"
+        },
+        "image": {
+          "additionalProperties": false,
+          "properties": {
+            "pullPolicy": {
+              "default": "IfNotPresent",
+              "description": "Proxy image pull policy",
+              "required": [],
+              "title": "pullPolicy",
+              "type": "string"
+            },
+            "registry": {
+              "default": "docker.io",
+              "description": "Proxy image registry",
+              "required": [],
+              "title": "registry",
+              "type": "string"
+            },
+            "repository": {
+              "default": "nginx",
+              "description": "Proxy image repository",
+              "required": [],
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.31-alpine",
+              "description": "Proxy image tag",
+              "required": [],
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "registry",
+            "repository",
+            "tag",
+            "pullPolicy"
+          ],
+          "title": "image",
+          "type": "object"
+        },
+        "nodeSelector": {
+          "additionalProperties": true,
+          "description": "Node selector",
+          "required": [],
+          "title": "nodeSelector"
+        },
+        "pdb": {
+          "additionalProperties": false,
+          "properties": {
+            "create": {
+              "default": false,
+              "description": "Create a PodDisruptionBudget for the broker proxy",
+              "required": [],
+              "title": "create",
+              "type": "boolean"
+            },
+            "maxUnavailable": {
+              "default": "",
+              "description": "Maximum unavailable pods (defaults to 1 when both are empty)",
+              "required": [],
+              "title": "maxUnavailable",
+              "type": "string"
+            },
+            "minAvailable": {
+              "default": "",
+              "description": "Minimum available pods",
+              "required": [],
+              "title": "minAvailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "create",
+            "minAvailable",
+            "maxUnavailable"
+          ],
+          "title": "pdb",
+          "type": "object"
+        },
+        "podAnnotations": {
+          "additionalProperties": true,
+          "description": "Pod annotations (tpl-rendered)",
+          "required": [],
+          "title": "podAnnotations"
+        },
+        "podAntiAffinityPreset": {
+          "default": "soft",
+          "description": "Pod anti-affinity preset: soft, hard or \"\"",
+          "required": [],
+          "title": "podAntiAffinityPreset",
+          "type": "string"
+        },
+        "podLabels": {
+          "additionalProperties": true,
+          "description": "Pod labels (tpl-rendered)",
+          "required": [],
+          "title": "podLabels"
+        },
+        "podSecurityContext": {
+          "additionalProperties": true,
+          "description": "Pod security context. fsGroup/runAsUser 101 is the alpine nginx\nimage's built-in \"nginx\" user",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "fsGroup": {
+              "default": 101,
+              "required": [],
+              "title": "fsGroup",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "fsGroup"
+          ],
+          "title": "podSecurityContext"
+        },
+        "priorityClassName": {
+          "default": "",
+          "description": "Priority class name",
+          "required": [],
+          "title": "priorityClassName",
+          "type": "string"
+        },
+        "queue": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": false,
+              "description": "Expose /queueserver/, the proxy path the polling module reads from",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "host": {
+              "default": "",
+              "description": "Virtual queue host at the broker, e.g. \"ukt.queue.dnpm.de\"",
+              "required": [],
+              "title": "host",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "host"
+          ],
+          "title": "queue",
+          "type": "object"
+        },
+        "replicaCount": {
+          "default": 1,
+          "description": "Number of broker proxy replicas",
+          "required": [],
+          "title": "replicaCount",
+          "type": "integer"
+        },
+        "resolver": {
+          "default": "",
+          "description": "DNS resolver for the dynamic upstream lookup (\"\" = omit the directive)",
+          "required": [],
+          "title": "resolver",
+          "type": "string"
+        },
+        "resources": {
+          "additionalProperties": true,
+          "description": "Proxy container resources",
+          "properties": {
+            "limits": {
+              "additionalProperties": true,
+              "properties": {
+                "memory": {
+                  "default": "128Mi",
+                  "required": [],
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits"
+            },
+            "requests": {
+              "additionalProperties": true,
+              "properties": {
+                "cpu": {
+                  "default": "50m",
+                  "required": [],
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "64Mi",
+                  "required": [],
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests"
+            }
+          },
+          "required": [],
+          "title": "resources"
+        },
+        "service": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "Service annotations (tpl-rendered)",
+              "required": [],
+              "title": "annotations"
+            },
+            "clusterIP": {
+              "default": "",
+              "description": "Static cluster IP",
+              "required": [],
+              "title": "clusterIP",
+              "type": "string"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "description": "Service type",
+              "required": [],
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "clusterIP"
+          ],
+          "title": "service",
+          "type": "object"
+        },
+        "terminationGracePeriodSeconds": {
+          "default": 30,
+          "description": "Pod termination grace period",
+          "required": [],
+          "title": "terminationGracePeriodSeconds",
+          "type": "integer"
+        },
+        "tls": {
+          "additionalProperties": false,
+          "properties": {
+            "caChain": {
+              "default": "",
+              "description": "Certificate chain verifying the broker's server certificate (PEM)",
+              "required": [],
+              "title": "caChain",
+              "type": "string"
+            },
+            "clientCert": {
+              "default": "",
+              "description": "Client certificate (PEM) issued by the DNPM CA",
+              "required": [],
+              "title": "clientCert",
+              "type": "string"
+            },
+            "clientKey": {
+              "default": "",
+              "description": "Client certificate key (PEM)",
+              "required": [],
+              "title": "clientKey",
+              "type": "string"
+            },
+            "existingSecret": {
+              "default": "",
+              "description": "Existing Secret with the client certificate material. Keys:\ntls.crt, tls.key and ca-chain.pem",
+              "required": [],
+              "title": "existingSecret",
+              "type": "string"
+            }
+          },
+          "required": [
+            "existingSecret",
+            "clientCert",
+            "clientKey",
+            "caChain"
+          ],
+          "title": "tls",
+          "type": "object"
+        },
+        "tolerations": {
+          "description": "Tolerations",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "tolerations",
+          "type": "array"
+        },
+        "upstream": {
+          "default": "https://dnpm.medizin.uni-tuebingen.de",
+          "description": "Broker base URL the proxy forwards to",
+          "required": [],
+          "title": "upstream",
+          "type": "string"
         }
       },
       "required": [
-        "enabled"
+        "enabled",
+        "replicaCount",
+        "upstream",
+        "resolver",
+        "tls",
+        "queue",
+        "image",
+        "disableRestartOnChanges",
+        "extraVolumes",
+        "extraVolumeMounts",
+        "hostAliases",
+        "terminationGracePeriodSeconds",
+        "tolerations",
+        "podAntiAffinityPreset",
+        "priorityClassName",
+        "service",
+        "pdb"
       ],
       "title": "brokerProxy",
       "type": "object"

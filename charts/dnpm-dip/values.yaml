@@ -740,9 +740,132 @@ portal:
 ## @section Broker forward proxy
 
 brokerProxy:
-  # -- Deploy the in-chart broker forward proxy. Task 11 owns the rest of
-  # this section (image, TLS, ports)
+  # -- Deploy the outbound proxy that handles client-certificate mTLS to the
+  # DNPM broker. Required for the broker connector unless
+  # backend.connector.broker.baseUrl points at your own egress proxy
   enabled: true
+  # -- Number of broker proxy replicas
+  replicaCount: 1
+  # -- Broker base URL the proxy forwards to
+  upstream: https://dnpm.medizin.uni-tuebingen.de
+  # -- DNS resolver for the dynamic upstream lookup ("" = omit the directive)
+  resolver: ""
+  tls:
+    # -- Existing Secret with the client certificate material. Keys:
+    # tls.crt, tls.key and ca-chain.pem
+    existingSecret: ""
+    # -- Client certificate (PEM) issued by the DNPM CA
+    clientCert: ""
+    # -- Client certificate key (PEM)
+    clientKey: ""
+    # -- Certificate chain verifying the broker's server certificate (PEM)
+    caChain: ""
+  queue:
+    # -- Expose /queueserver/, the proxy path the polling module reads from
+    enabled: false
+    # -- Virtual queue host at the broker, e.g. "ukt.queue.dnpm.de"
+    host: ""
+  image:
+    # -- Proxy image registry
+    registry: docker.io
+    # -- Proxy image repository
+    repository: nginx
+    # -- Proxy image tag
+    tag: 1.31-alpine
+    # -- Proxy image pull policy
+    pullPolicy: IfNotPresent
+  # -- Skip the rolling restart when the config or certificate changes
+  disableRestartOnChanges: false
+  # -- Extra volumes (tpl-rendered)
+  extraVolumes: []
+  # -- Extra volume mounts (tpl-rendered)
+  extraVolumeMounts: []
+  # -- Pod host aliases
+  hostAliases: []
+  # -- Pod termination grace period
+  terminationGracePeriodSeconds: 30
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod annotations (tpl-rendered)
+  podAnnotations: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod labels (tpl-rendered)
+  podLabels: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod security context. fsGroup/runAsUser 101 is the alpine nginx
+  # image's built-in "nginx" user
+  podSecurityContext:
+    enabled: true
+    fsGroup: 101
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Container security context
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+    readOnlyRootFilesystem: false
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Proxy container resources
+  resources:
+    # @schema
+    # additionalProperties: true
+    # @schema
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    # @schema
+    # additionalProperties: true
+    # @schema
+    limits:
+      memory: 128Mi
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Node selector
+  nodeSelector: {}
+  # -- Tolerations
+  tolerations: []
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Affinity (overrides the anti-affinity preset when set)
+  affinity: {}
+  # -- Pod anti-affinity preset: soft, hard or ""
+  podAntiAffinityPreset: soft
+  # -- Priority class name
+  priorityClassName: ""
+  service:
+    # -- Service type
+    type: ClusterIP
+    # -- Static cluster IP
+    clusterIP: ""
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Service annotations (tpl-rendered)
+    annotations: {}
+  pdb:
+    # -- Create a PodDisruptionBudget for the broker proxy
+    create: false
+    # -- Minimum available pods
+    minAvailable: ""
+    # -- Maximum unavailable pods (defaults to 1 when both are empty)
+    maxUnavailable: ""
 
 ## @section Authup (subchart)
 

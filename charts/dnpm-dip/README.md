@@ -173,7 +173,41 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | backend.timezone | string | `"Europe/Berlin"` | Timezone for the backend's LocalDateTime values |
 | backend.tolerations | list | `[]` | Tolerations |
 | backend.topologySpreadConstraints | list | `[]` | Topology spread constraints (a missing labelSelector is filled with the pod's selector labels) |
-| brokerProxy.enabled | bool | `true` | Deploy the in-chart broker forward proxy. Task 11 owns the rest of this section (image, TLS, ports) |
+| brokerProxy.affinity | object | `{}` | Affinity (overrides the anti-affinity preset when set) |
+| brokerProxy.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsGroup":101,"runAsNonRoot":true,"runAsUser":101,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context |
+| brokerProxy.disableRestartOnChanges | bool | `false` | Skip the rolling restart when the config or certificate changes |
+| brokerProxy.enabled | bool | `true` | Deploy the outbound proxy that handles client-certificate mTLS to the DNPM broker. Required for the broker connector unless backend.connector.broker.baseUrl points at your own egress proxy |
+| brokerProxy.extraVolumeMounts | list | `[]` | Extra volume mounts (tpl-rendered) |
+| brokerProxy.extraVolumes | list | `[]` | Extra volumes (tpl-rendered) |
+| brokerProxy.hostAliases | list | `[]` | Pod host aliases |
+| brokerProxy.image.pullPolicy | string | `"IfNotPresent"` | Proxy image pull policy |
+| brokerProxy.image.registry | string | `"docker.io"` | Proxy image registry |
+| brokerProxy.image.repository | string | `"nginx"` | Proxy image repository |
+| brokerProxy.image.tag | string | `"1.31-alpine"` | Proxy image tag |
+| brokerProxy.nodeSelector | object | `{}` | Node selector |
+| brokerProxy.pdb.create | bool | `false` | Create a PodDisruptionBudget for the broker proxy |
+| brokerProxy.pdb.maxUnavailable | string | `""` | Maximum unavailable pods (defaults to 1 when both are empty) |
+| brokerProxy.pdb.minAvailable | string | `""` | Minimum available pods |
+| brokerProxy.podAnnotations | object | `{}` | Pod annotations (tpl-rendered) |
+| brokerProxy.podAntiAffinityPreset | string | `"soft"` | Pod anti-affinity preset: soft, hard or "" |
+| brokerProxy.podLabels | object | `{}` | Pod labels (tpl-rendered) |
+| brokerProxy.podSecurityContext | object | `{"enabled":true,"fsGroup":101}` | Pod security context. fsGroup/runAsUser 101 is the alpine nginx image's built-in "nginx" user |
+| brokerProxy.priorityClassName | string | `""` | Priority class name |
+| brokerProxy.queue.enabled | bool | `false` | Expose /queueserver/, the proxy path the polling module reads from |
+| brokerProxy.queue.host | string | `""` | Virtual queue host at the broker, e.g. "ukt.queue.dnpm.de" |
+| brokerProxy.replicaCount | int | `1` | Number of broker proxy replicas |
+| brokerProxy.resolver | string | `""` | DNS resolver for the dynamic upstream lookup ("" = omit the directive) |
+| brokerProxy.resources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}` | Proxy container resources |
+| brokerProxy.service.annotations | object | `{}` | Service annotations (tpl-rendered) |
+| brokerProxy.service.clusterIP | string | `""` | Static cluster IP |
+| brokerProxy.service.type | string | `"ClusterIP"` | Service type |
+| brokerProxy.terminationGracePeriodSeconds | int | `30` | Pod termination grace period |
+| brokerProxy.tls.caChain | string | `""` | Certificate chain verifying the broker's server certificate (PEM) |
+| brokerProxy.tls.clientCert | string | `""` | Client certificate (PEM) issued by the DNPM CA |
+| brokerProxy.tls.clientKey | string | `""` | Client certificate key (PEM) |
+| brokerProxy.tls.existingSecret | string | `""` | Existing Secret with the client certificate material. Keys: tls.crt, tls.key and ca-chain.pem |
+| brokerProxy.tolerations | list | `[]` | Tolerations |
+| brokerProxy.upstream | string | `"https://dnpm.medizin.uni-tuebingen.de"` | Broker base URL the proxy forwards to |
 | commonAnnotations | object | `{}` | Annotations added to every rendered object |
 | commonLabels | object | `{}` | Labels added to every rendered object |
 | externalAuthup.clientId | string | `"system"` | OAuth2 client the backend authenticates as |

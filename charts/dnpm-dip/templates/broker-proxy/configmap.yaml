@@ -1,0 +1,66 @@
+{{/*
+nginx config for the outbound broker forward proxy. Ported from
+sites-available/forward-proxy.template.conf in the compose deployment: one
+server block that terminates outbound client-certificate mTLS to the DNPM
+broker, an optional /queueserver/ location the http polling module reads
+from, and (through the same dynamic upstream) the HGNC gene-set mirror the
+backend can point BACKEND_HGNC_GENESET_URL at (see dnpm.backend.hgncUrl in
+_backend-env.tpl).
+
+Task 12 appends a second server block here for the intake listener (strips
+/api and forwards to the backend, only when the http polling module is
+enabled). Keep this data key one nginx config so both server blocks land in
+the single file mounted at /etc/nginx/conf.d/default.conf.
+*/}}
+{{- if .Values.brokerProxy.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dnpm.brokerProxy.configMapName" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "broker-proxy") | nindent 4 }}
+  {{- with include "dnpm.annotations" (dict "context" $) }}
+  annotations: {{- . | nindent 4 }}
+  {{- end }}
+data:
+  default.conf: |
+    # Forward proxy to the DNPM broker: outbound client-certificate mTLS,
+    # the http polling module's queue-server location, and the HGNC
+    # gene-set mirror, all reached through the same upstream.
+    server {
+      listen 9010;
+
+      proxy_ssl_protocols TLSv1.3;
+      proxy_ssl_certificate       /etc/nginx/certs/tls.crt;
+      proxy_ssl_certificate_key   /etc/nginx/certs/tls.key;
+      proxy_ssl_session_reuse     on;
+      proxy_ssl_verify              on;
+      proxy_ssl_trusted_certificate /etc/nginx/certs/ca-chain.pem;
+      proxy_ssl_verify_depth        2;
+      {{- if .Values.brokerProxy.queue.enabled }}
+
+      # Proxy to the queue server at the broker that the http polling
+      # module reads from.
+      location /queueserver/ {
+        proxy_set_header Host "{{ .Values.brokerProxy.queue.host }}";
+        proxy_pass {{ .Values.brokerProxy.upstream }}/;
+      }
+      {{- end }}
+
+      # Dynamic upstream resolution (set $upstream ...; proxy_pass $upstream;)
+      # rather than a literal "proxy_pass https://host": with a literal
+      # proxy_pass nginx refuses to START when the broker is unreachable at
+      # boot. Under compose that is a degraded proxy; under Kubernetes it is
+      # a crash loop on every node whose broker happens to be unreachable
+      # when the pod (re)starts.
+      location / {
+        {{- if .Values.brokerProxy.resolver }}
+        resolver {{ .Values.brokerProxy.resolver }} valid=30s;
+        {{- end }}
+        proxy_set_header Host $host;
+        set $upstream {{ .Values.brokerProxy.upstream }}$request_uri;
+        proxy_pass $upstream;
+      }
+    }
+    # Task 12 appends the intake listener server block here.
+{{- end }}

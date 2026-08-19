@@ -1,0 +1,36 @@
+{{/*
+Service fronting the broker forward proxy. Port name/number are a fixed
+interface: templates/backend/configmap-config.yaml (dnpm.backend.brokerBaseUrl)
+and _backend-env.tpl (dnpm.backend.hgncUrl) both hardcode
+"http://<dnpm.brokerProxy.fullname>:9010" for the broker base URL and the
+HGNC gene-set mirror; changing this Service's name or port without updating
+both would silently point the backend at a nonexistent host.
+
+Port "intake" 8080 (Task 12, gated on the http polling module being enabled)
+is added by that task; this Service intentionally exposes only "broker" for
+now.
+*/}}
+{{- if .Values.brokerProxy.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dnpm.brokerProxy.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "broker-proxy") | nindent 4 }}
+  annotations:
+    {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+    {{- if .Values.brokerProxy.service.annotations }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.brokerProxy.service.annotations "context" $) | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ .Values.brokerProxy.service.type }}
+  {{- if and .Values.brokerProxy.service.clusterIP (eq .Values.brokerProxy.service.type "ClusterIP") }}
+  clusterIP: {{ .Values.brokerProxy.service.clusterIP }}
+  {{- end }}
+  ports:
+    - name: broker
+      port: 9010
+      targetPort: broker
+      protocol: TCP
+  selector: {{- include "dnpm.matchLabels" (dict "context" $ "component" "broker-proxy") | nindent 4 }}
+{{- end }}

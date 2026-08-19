@@ -94,6 +94,22 @@ heading rather than interleaving.
 {{- fail "dnpm-dip: the broker connector needs brokerProxy.enabled=true or an explicit backend.connector.broker.baseUrl" -}}
 {{- end -}}
 
+{{/* -- Broker forward proxy -- */}}
+
+{{/* The proxy terminates outbound client-certificate mTLS; without a
+     certificate it cannot do the one job it exists for. Name both escapes:
+     brokerProxy.enabled=false for a site not on the broker (e.g. peer2peer),
+     or the certificate material for a site that is. This chart is
+     deliberately not zero-config here, and a helpful failure is the point. */}}
+{{- if and .Values.brokerProxy.enabled (eq .Values.backend.connector.type "broker") -}}
+{{- if and (not .Values.brokerProxy.tls.existingSecret) (not .Values.brokerProxy.tls.clientCert) -}}
+{{- fail "dnpm-dip: the broker proxy needs a client certificate (brokerProxy.tls.existingSecret or brokerProxy.tls.clientCert/clientKey/caChain); set brokerProxy.enabled=false if this site is not connected to the broker" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.brokerProxy.queue.enabled (not .Values.brokerProxy.queue.host) -}}
+{{- fail "dnpm-dip: brokerProxy.queue.enabled needs brokerProxy.queue.host (your site's virtual queue host at the broker)" -}}
+{{- end -}}
+
 {{/* -- Backend workload -- */}}
 
 {{/* The api-gateway keeps records, logs and the HGNC gene set on /dnpm_data,

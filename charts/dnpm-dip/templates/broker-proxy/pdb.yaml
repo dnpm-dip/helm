@@ -1,0 +1,20 @@
+{{- if and .Values.brokerProxy.enabled .Values.brokerProxy.pdb.create }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "dnpm.brokerProxy.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "broker-proxy") | nindent 4 }}
+  annotations: {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  {{- if .Values.brokerProxy.pdb.minAvailable }}
+  minAvailable: {{ .Values.brokerProxy.pdb.minAvailable }}
+  {{- end }}
+  {{- if .Values.brokerProxy.pdb.maxUnavailable }}
+  maxUnavailable: {{ .Values.brokerProxy.pdb.maxUnavailable }}
+  {{- else if not .Values.brokerProxy.pdb.minAvailable }}
+  maxUnavailable: 1
+  {{- end }}
+  selector:
+    matchLabels: {{- include "dnpm.matchLabels" (dict "context" $ "component" "broker-proxy") | nindent 6 }}
+{{- end }}
