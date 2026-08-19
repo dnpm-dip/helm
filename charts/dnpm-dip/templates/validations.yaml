@@ -221,3 +221,20 @@ heading rather than interleaving.
 {{- end -}}
 {{- end -}}
 
+{{/* -- Namespace -- */}}
+
+{{/* namespaceOverride puts every object THIS chart renders into the named
+     namespace, but the Authup subchart reads its OWN namespaceOverride (its
+     authup.namespace helper, unreachable from here), so the two halves of one
+     release land in different namespaces: the shared auth Secret this chart
+     creates is then invisible to Authup's pod (CreateContainerConfigError)
+     and the backend's AUTHUP_URL resolves a Service name that does not exist
+     in its own namespace. Propagating it is not possible from a parent
+     chart - a subchart's values cannot be computed at render time - so the
+     mismatch fails loudly here instead, naming both keys. Read through
+     `index` because values.yaml deliberately does not declare the subchart's
+     own namespaceOverride (see the authup: block's comment there). */}}
+{{- $theirNamespace := index .Values.authup "namespaceOverride" | default "" -}}
+{{- if ne (.Values.namespaceOverride | default "") $theirNamespace -}}
+{{- fail (printf "dnpm-dip: namespaceOverride (%q) and authup.namespaceOverride (%q) must match; Authup reads its own key, so a mismatch splits one release across two namespaces (the shared auth Secret becomes unreachable from Authup's pod and AUTHUP_URL resolves to nothing). Set both, or neither." (.Values.namespaceOverride | default "") $theirNamespace) -}}
+{{- end -}}
