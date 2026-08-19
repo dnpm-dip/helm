@@ -17,8 +17,8 @@ Portal (clinician-facing UI):
   In-cluster URL: http://{{ include "dnpm.portal.fullname" . }}.{{ include "dnpm.namespace" . }}.svc:{{ .Values.portal.service.ports.http }}
   (port-forward: kubectl -n {{ include "dnpm.namespace" . }} port-forward svc/{{ include "dnpm.portal.fullname" . }} 3000:{{ .Values.portal.service.ports.http }})
   NOTE: no public URL is configured. Set global.dnpm.hostname (or
-  portal.publicUrl) and enable portal.ingress / portal.route, or the portal
-  is only reachable through the port-forward above.
+  global.dnpm.portalPublicUrl) and enable portal.ingress / portal.route, or
+  the portal is only reachable through the port-forward above.
 {{- end }}
 {{- else }}
 
@@ -112,10 +112,9 @@ new random value, because lookup is inert outside a live `helm install` /
 
 {{- if and .Values.portal.enabled (not $portalUrl) $apiUrl }}
 
-WARNING: the portal has no resolvable public URL (portal.publicUrl /
-portal.ingress / portal.route). Its origin cannot be appended to Authup's
-trusted origins, and logins from the portal will fail after the OAuth2
-redirect.
+WARNING: the portal has no resolvable public URL (global.dnpm.portalPublicUrl /
+portal.ingress / portal.route). Its origin cannot reach Authup's trusted
+origins, and logins from the portal will fail after the OAuth2 redirect.
 {{- end }}
 
 {{- if eq .Values.backend.connector.type "broker" }}

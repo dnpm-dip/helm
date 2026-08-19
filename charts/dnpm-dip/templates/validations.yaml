@@ -148,6 +148,37 @@ heading rather than interleaving.
 {{- fail "dnpm-dip: global.dnpm.hostname is required when any ingress is enabled" -}}
 {{- end -}}
 
+{{/* portal.publicUrl MOVED to global.dnpm.portalPublicUrl. It was the single
+     worst silent failure this chart had: a split-hostname install (the portal
+     on its own FQDN, everything else on global.dnpm.hostname) rendered
+     TRUSTED_ORIGINS from global.dnpm.hostname ONLY, because the Authup
+     subchart's pre-wired trustedOrigins are rendered in ITS context, which
+     cannot see a parent value. The portal's origin was therefore untrusted,
+     the OAuth2 redirect rejected, every login dead - with no render error and
+     no manual repair either, since Authup re-asserts the admin-console
+     client's redirect URI from the trusted origins on every boot. The key is
+     still declared in values.yaml so this tripwire is reachable at all (see
+     BREAKING.md, "The rule"). */}}
+{{- if .Values.portal.publicUrl -}}
+{{- fail (printf "dnpm-dip: portal.publicUrl moved to global.dnpm.portalPublicUrl (got %q). Only global values reach the Authup subchart, and the portal's origin has to reach it or Authup will not trust it and every login dead-ends after the OAuth2 redirect. Set:\n  global:\n    dnpm:\n      portalPublicUrl: %s" .Values.portal.publicUrl .Values.portal.publicUrl) -}}
+{{- end -}}
+
+{{/* The portal's public URL and the host its Ingress binds are two separate
+     values, and only the first one reaches Authup's trusted origins. Setting
+     just the Ingress hostname is therefore the same dead login in a different
+     spelling: the route exists on portal.example.org while every derived URL
+     and every trusted origin still names global.dnpm.hostname. Compares the
+     rendered Ingress host against the ORIGIN host of the derived portal URL,
+     so the shared-hostname default (both sides global.dnpm.hostname) stays
+     silent. */}}
+{{- if and .Values.portal.enabled .Values.portal.ingress.enabled -}}
+{{- $ingressHost := include "dnpm.tplvalues.render" (dict "value" .Values.portal.ingress.hostname "context" .) -}}
+{{- $portalHost := (urlParse (include "dnpm.portalUrl" .)).host -}}
+{{- if and $ingressHost $portalHost (ne $ingressHost $portalHost) -}}
+{{- fail (printf "dnpm-dip: portal.ingress.hostname (%s) is not the host of the portal's public URL (%s). Authup's trusted origins, NUXT_PUBLIC_* and the portal's own links all derive from the public URL, so the route would serve a host nobody links to and no login from it would be trusted. Set global.dnpm.portalPublicUrl to the URL this route serves (e.g. %s://%s), or point portal.ingress.hostname back at the shared hostname." $ingressHost $portalHost (include "dnpm.publicScheme" .) $ingressHost) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* /api/{usecase}/peer2peer and /api/{usecase}/etl carry no login mechanism
      of their own; the deployment README is explicit that they must be
      protected by other means. Fail closed: mtls (or basicAuth for etl)

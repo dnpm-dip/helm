@@ -29,12 +29,18 @@ externally: the api-gateway serves at root and the route strips the prefix.
 {{- end -}}
 
 {{/*
-Browser-facing portal URL.
+Browser-facing portal URL. Its override lives under global.dnpm, not under
+portal: Authup's trusted origins are pre-wired in values.yaml and rendered in
+the SUBCHART's own context, which sees global values and nothing else, so a
+portal origin kept outside global could never reach TRUSTED_ORIGINS - and an
+untrusted portal origin is a login that dead-ends after the OAuth redirect,
+with no render error anywhere. validations.yaml fails the render on the old
+portal.publicUrl key.
 */}}
 {{- define "dnpm.portalUrl" -}}
 {{- $base := include "dnpm.publicBaseUrl" . -}}
-{{- if .Values.portal.publicUrl -}}
-{{- include "dnpm.assertUrlScheme" (dict "value" (include "dnpm.tplvalues.render" (dict "value" .Values.portal.publicUrl "context" .)) "name" "portal.publicUrl") -}}
+{{- if .Values.global.dnpm.portalPublicUrl -}}
+{{- include "dnpm.assertUrlScheme" (dict "value" (include "dnpm.tplvalues.render" (dict "value" .Values.global.dnpm.portalPublicUrl "context" .)) "name" "global.dnpm.portalPublicUrl") -}}
 {{- else if $base -}}
 {{- printf "%s/" $base -}}
 {{- end -}}

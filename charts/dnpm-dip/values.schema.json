@@ -206,9 +206,13 @@
               "type": "string"
             },
             "trustedOrigins": {
-              "description": "The portal's origin must be trusted or every login dead-ends.\nA list because Authup's schema types trustedOrigins strictly as an\narray even though it also documents comma-separated-string support;\neach element is tpl-rendered independently in the subchart's context.",
+              "description": "The portal's origin must be trusted or every login dead-ends.\nA list because Authup's schema types trustedOrigins strictly as an\narray even though it also documents comma-separated-string support;\neach element is tpl-rendered independently in the subchart's context.\nTwo entries, because the portal does not have to share\nglobal.dnpm.hostname: the first is the shared hostname's origin, the\nsecond is global.dnpm.portalPublicUrl's origin, falling back to the\nfirst when no separate portal URL is set. The fallback (rather than an\nempty second entry) is deliberate: Authup joins the rendered list with\ncommas after a uniq, so a duplicate collapses while an empty element\nwould ship a trailing comma as an origin",
               "items": {
                 "anyOf": [
+                  {
+                    "required": [],
+                    "type": "string"
+                  },
                   {
                     "required": [],
                     "type": "string"
@@ -2300,6 +2304,13 @@
               "title": "hostname",
               "type": "string"
             },
+            "portalPublicUrl": {
+              "default": "",
+              "description": "Public portal URL when the portal is fronted on its own hostname\n(\"\" = derived from hostname above). Lives under global, not under\nportal:, because Authup's trusted origins are pre-wired below and\nrendered in the SUBCHART's context, which sees global values and\nnothing else: a portal origin the subchart cannot read is a portal\norigin that never reaches TRUSTED_ORIGINS, and an untrusted portal\norigin is a dead login with no render error. Must be a literal URL\nwith a scheme (the Authup wiring uses it verbatim, without a second\ntpl pass), and setting it does not create the route: set\nportal.ingress.hostname (or portal.route.hostnames) to the same host.",
+              "required": [],
+              "title": "portalPublicUrl",
+              "type": "string"
+            },
             "tls": {
               "default": false,
               "description": "Serve the public hostname over https",
@@ -2311,6 +2322,7 @@
           "required": [
             "hostname",
             "tls",
+            "portalPublicUrl",
             "auth"
           ],
           "title": "dnpm",
@@ -3363,7 +3375,7 @@
         },
         "publicUrl": {
           "default": "",
-          "description": "Public portal URL (\"\" = derived from global.dnpm.hostname)",
+          "description": "MOVED to global.dnpm.portalPublicUrl. Kept declared so a values file\nthat still sets it gets a named render failure (validations.yaml) instead\nof a silently ignored value; leave it empty",
           "required": [],
           "title": "publicUrl",
           "type": "string"

@@ -27,6 +27,17 @@ global:
     hostname: ""
     # -- Serve the public hostname over https
     tls: false
+    # -- Public portal URL when the portal is fronted on its own hostname
+    # ("" = derived from hostname above). Lives under global, not under
+    # portal:, because Authup's trusted origins are pre-wired below and
+    # rendered in the SUBCHART's context, which sees global values and
+    # nothing else: a portal origin the subchart cannot read is a portal
+    # origin that never reaches TRUSTED_ORIGINS, and an untrusted portal
+    # origin is a dead login with no render error. Must be a literal URL
+    # with a scheme (the Authup wiring uses it verbatim, without a second
+    # tpl pass), and setting it does not create the route: set
+    # portal.ingress.hostname (or portal.route.hostnames) to the same host.
+    portalPublicUrl: ""
     auth:
       # -- Name of the Secret holding the Authup admin password and system
       # client secret. Rendered as a template on both sides: this chart creates
@@ -563,7 +574,9 @@ portal:
   enabled: true
   # -- Number of portal replicas (stateless, scale freely)
   replicaCount: 1
-  # -- Public portal URL ("" = derived from global.dnpm.hostname)
+  # -- MOVED to global.dnpm.portalPublicUrl. Kept declared so a values file
+  # that still sets it gets a named render failure (validations.yaml) instead
+  # of a silently ignored value; leave it empty
   publicUrl: ""
   # -- Browser-facing API URL ("" = the derived API URL). Must be reachable
   # from the user's browser, never a cluster-internal name
@@ -1168,8 +1181,16 @@ authup:
     # A list because Authup's schema types trustedOrigins strictly as an
     # array even though it also documents comma-separated-string support;
     # each element is tpl-rendered independently in the subchart's context.
+    # Two entries, because the portal does not have to share
+    # global.dnpm.hostname: the first is the shared hostname's origin, the
+    # second is global.dnpm.portalPublicUrl's origin, falling back to the
+    # first when no separate portal URL is set. The fallback (rather than an
+    # empty second entry) is deliberate: Authup joins the rendered list with
+    # commas after a uniq, so a duplicate collapses while an empty element
+    # would ship a trailing comma as an origin
     trustedOrigins:
       - '{{ if .Values.global.dnpm.hostname }}{{ ternary "https" "http" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}'
+      - '{{ $u := urlParse (.Values.global.dnpm.portalPublicUrl | default "") }}{{ if and $u.scheme $u.host }}{{ $u.scheme }}://{{ $u.host }}{{ else if .Values.global.dnpm.hostname }}{{ ternary "https" "http" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}'
     # @schema
     # additionalProperties: true
     # @schema
