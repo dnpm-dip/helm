@@ -1,0 +1,11 @@
+{{- if and .Values.portal.enabled .Values.portal.route.enabled }}
+{{- include "dnpm.httproute" (dict
+  "context" $
+  "component" "portal"
+  "name" (include "dnpm.portal.fullname" .)
+  "route" .Values.portal.route
+  "serviceName" (include "dnpm.portal.fullname" .)
+  "servicePort" .Values.portal.service.ports.http
+  "publicUrl" (include "dnpm.portalUrl" .)
+) }}
+{{- end }}

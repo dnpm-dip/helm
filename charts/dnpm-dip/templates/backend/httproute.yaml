@@ -1,0 +1,12 @@
+{{- if .Values.backend.route.enabled }}
+{{- include "dnpm.httproute" (dict
+  "context" $
+  "component" "backend"
+  "name" (include "dnpm.backend.fullname" .)
+  "route" .Values.backend.route
+  "serviceName" (include "dnpm.backend.fullname" .)
+  "servicePort" .Values.backend.service.ports.http
+  "publicUrl" (include "dnpm.apiUrl" .)
+  "rewritePrefix" "/"
+) }}
+{{- end }}

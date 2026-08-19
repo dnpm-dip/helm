@@ -349,6 +349,91 @@ backend:
     extraIngress: []
     # -- Extra egress rules
     extraEgress: []
+  ingress:
+    # -- Enable ingress for the backend's /api routes (also gates the
+    # peer2peer/etl sub-API guards below)
+    enabled: false
+    # -- Ingress hostname (tpl-rendered); defaults to global.dnpm.hostname
+    hostname: '{{ .Values.global.dnpm.hostname }}'
+    # -- Ingress path. The /api prefix is stripped before the request reaches
+    # the backend, which serves at root
+    path: /api(/|$)(.*)
+    # -- Ingress path type
+    pathType: ImplementationSpecific
+    # -- Ingress class name
+    ingressClassName: ""
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Ingress annotations (tpl-rendered). The defaults are ingress-nginx
+    # flavored: the rewrite strips /api, body-size 0 matches the compose
+    # setup's client_max_body_size for ETL uploads, and the timeouts cover
+    # federated queries
+    annotations:
+      nginx.ingress.kubernetes.io/rewrite-target: /$2
+      nginx.ingress.kubernetes.io/proxy-body-size: "0"
+      nginx.ingress.kubernetes.io/proxy-buffer-size: 16k
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    # -- Enable TLS for the hostname (secret <name>-tls unless extraTls overrides)
+    tls: false
+    # -- Request a cert-manager certificate (adds kubernetes.io/tls-acme)
+    certManager: false
+    # -- Extra hosts
+    extraHosts: []
+    # -- Extra paths for the primary host
+    extraPaths: []
+    # -- Extra TLS entries
+    extraTls: []
+    # -- Full custom rules (tpl-rendered; appended after the generated rules)
+    extraRules: []
+  route:
+    # -- Create a Gateway API HTTPRoute for the backend
+    enabled: false
+    # -- Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname)
+    hostnames: []
+    # -- Gateway parentRefs
+    parentRefs: []
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- HTTPRoute annotations
+    annotations: {}
+  # -- Sub-API guards for the two unauthenticated APIs nested under /api.
+  # Which route wins for a path that matches both /api and a guard's more
+  # specific path is controller behavior: ingress-nginx sorts locations by
+  # descending path length, so the guard wins in practice, but that is a
+  # convention, not a guarantee. A separate hostname (peer2peer.hostname /
+  # etl.hostname) is the structural alternative for anyone who wants the
+  # guarantee instead of the convention.
+  peer2peer:
+    # -- How the unauthenticated /api/{usecase}/peer2peer API is exposed:
+    # mtls (a dedicated route requiring a client certificate) or public
+    exposure: mtls
+    # -- Secret holding the DNPM CA certificate under ca.crt (required for mtls)
+    clientCASecret: ""
+    # -- Hostname for the peer-to-peer route ("" = the shared hostname)
+    hostname: ""
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Extra annotations for the peer-to-peer route
+    annotations: {}
+  etl:
+    # -- How the unauthenticated /api/{usecase}/etl API is exposed:
+    # mtls, basicAuth or public
+    exposure: mtls
+    # -- Secret holding the CA certificate that signs the ETL client cert
+    clientCASecret: ""
+    # -- Secret with htpasswd content for exposure=basicAuth
+    basicAuthSecret: ""
+    # -- Hostname for the ETL route ("" = the shared hostname)
+    hostname: ""
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Extra annotations for the ETL route
+    annotations: {}
   diagnosticMode:
     # -- Start the container with a sleep command and disable probes (debugging)
     enabled: false
@@ -602,6 +687,46 @@ portal:
     extraIngress: []
     # -- Extra egress rules
     extraEgress: []
+  ingress:
+    # -- Enable ingress for the portal
+    enabled: false
+    # -- Ingress hostname (tpl-rendered); defaults to global.dnpm.hostname
+    hostname: '{{ .Values.global.dnpm.hostname }}'
+    # -- Ingress path
+    path: /
+    # -- Ingress path type
+    pathType: Prefix
+    # -- Ingress class name
+    ingressClassName: ""
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Ingress annotations (tpl-rendered)
+    annotations: {}
+    # -- Enable TLS for the hostname (secret <name>-tls unless extraTls overrides)
+    tls: false
+    # -- Request a cert-manager certificate (adds kubernetes.io/tls-acme)
+    certManager: false
+    # -- Extra hosts
+    extraHosts: []
+    # -- Extra paths for the primary host
+    extraPaths: []
+    # -- Extra TLS entries
+    extraTls: []
+    # -- Full custom rules (tpl-rendered; appended after the generated rules)
+    extraRules: []
+  route:
+    # -- Create a Gateway API HTTPRoute for the portal
+    enabled: false
+    # -- Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname)
+    hostnames: []
+    # -- Gateway parentRefs
+    parentRefs: []
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- HTTPRoute annotations
+    annotations: {}
   diagnosticMode:
     # -- Start the container with a sleep command and disable probes (debugging)
     enabled: false

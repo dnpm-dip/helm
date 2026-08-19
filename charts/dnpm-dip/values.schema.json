@@ -505,6 +505,53 @@
           "title": "disableRestartOnChanges",
           "type": "boolean"
         },
+        "etl": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "Extra annotations for the ETL route",
+              "required": [],
+              "title": "annotations"
+            },
+            "basicAuthSecret": {
+              "default": "",
+              "description": "Secret with htpasswd content for exposure=basicAuth",
+              "required": [],
+              "title": "basicAuthSecret",
+              "type": "string"
+            },
+            "clientCASecret": {
+              "default": "",
+              "description": "Secret holding the CA certificate that signs the ETL client cert",
+              "required": [],
+              "title": "clientCASecret",
+              "type": "string"
+            },
+            "exposure": {
+              "default": "mtls",
+              "description": "How the unauthenticated /api/{usecase}/etl API is exposed:\nmtls, basicAuth or public",
+              "required": [],
+              "title": "exposure",
+              "type": "string"
+            },
+            "hostname": {
+              "default": "",
+              "description": "Hostname for the ETL route (\"\" = the shared hostname)",
+              "required": [],
+              "title": "hostname",
+              "type": "string"
+            }
+          },
+          "required": [
+            "exposure",
+            "clientCASecret",
+            "basicAuthSecret",
+            "hostname"
+          ],
+          "title": "etl",
+          "type": "object"
+        },
         "existingConfigMap": {
           "default": "",
           "description": "Existing ConfigMap providing all three files, replacing the generated one",
@@ -627,6 +674,155 @@
             "pullPolicy"
           ],
           "title": "image",
+          "type": "object"
+        },
+        "ingress": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "Ingress annotations (tpl-rendered). The defaults are ingress-nginx\nflavored: the rewrite strips /api, body-size 0 matches the compose\nsetup's client_max_body_size for ETL uploads, and the timeouts cover\nfederated queries",
+              "properties": {
+                "nginx.ingress.kubernetes.io/proxy-body-size": {
+                  "default": "0",
+                  "required": [],
+                  "title": "nginx.ingress.kubernetes.io/proxy-body-size",
+                  "type": "string"
+                },
+                "nginx.ingress.kubernetes.io/proxy-buffer-size": {
+                  "default": "16k",
+                  "required": [],
+                  "title": "nginx.ingress.kubernetes.io/proxy-buffer-size",
+                  "type": "string"
+                },
+                "nginx.ingress.kubernetes.io/proxy-read-timeout": {
+                  "default": "300",
+                  "required": [],
+                  "title": "nginx.ingress.kubernetes.io/proxy-read-timeout",
+                  "type": "string"
+                },
+                "nginx.ingress.kubernetes.io/proxy-send-timeout": {
+                  "default": "300",
+                  "required": [],
+                  "title": "nginx.ingress.kubernetes.io/proxy-send-timeout",
+                  "type": "string"
+                },
+                "nginx.ingress.kubernetes.io/rewrite-target": {
+                  "default": "/$2",
+                  "required": [],
+                  "title": "nginx.ingress.kubernetes.io/rewrite-target",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "nginx.ingress.kubernetes.io/rewrite-target",
+                "nginx.ingress.kubernetes.io/proxy-body-size",
+                "nginx.ingress.kubernetes.io/proxy-buffer-size",
+                "nginx.ingress.kubernetes.io/proxy-read-timeout",
+                "nginx.ingress.kubernetes.io/proxy-send-timeout"
+              ],
+              "title": "annotations"
+            },
+            "certManager": {
+              "default": false,
+              "description": "Request a cert-manager certificate (adds kubernetes.io/tls-acme)",
+              "required": [],
+              "title": "certManager",
+              "type": "boolean"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Enable ingress for the backend's /api routes (also gates the\npeer2peer/etl sub-API guards below)",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "extraHosts": {
+              "description": "Extra hosts",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraHosts",
+              "type": "array"
+            },
+            "extraPaths": {
+              "description": "Extra paths for the primary host",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraPaths",
+              "type": "array"
+            },
+            "extraRules": {
+              "description": "Full custom rules (tpl-rendered; appended after the generated rules)",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraRules",
+              "type": "array"
+            },
+            "extraTls": {
+              "description": "Extra TLS entries",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraTls",
+              "type": "array"
+            },
+            "hostname": {
+              "default": "{{ .Values.global.dnpm.hostname }}",
+              "description": "Ingress hostname (tpl-rendered); defaults to global.dnpm.hostname",
+              "required": [],
+              "title": "hostname",
+              "type": "string"
+            },
+            "ingressClassName": {
+              "default": "",
+              "description": "Ingress class name",
+              "required": [],
+              "title": "ingressClassName",
+              "type": "string"
+            },
+            "path": {
+              "default": "/api(/|$)(.*)",
+              "description": "Ingress path. The /api prefix is stripped before the request reaches\nthe backend, which serves at root",
+              "required": [],
+              "title": "path",
+              "type": "string"
+            },
+            "pathType": {
+              "default": "ImplementationSpecific",
+              "description": "Ingress path type",
+              "required": [],
+              "title": "pathType",
+              "type": "string"
+            },
+            "tls": {
+              "default": false,
+              "description": "Enable TLS for the hostname (secret \u003cname\u003e-tls unless extraTls overrides)",
+              "required": [],
+              "title": "tls",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "hostname",
+            "path",
+            "pathType",
+            "ingressClassName",
+            "tls",
+            "certManager",
+            "extraHosts",
+            "extraPaths",
+            "extraTls",
+            "extraRules"
+          ],
+          "title": "ingress",
           "type": "object"
         },
         "initContainers": {
@@ -849,6 +1045,46 @@
             "maxUnavailable"
           ],
           "title": "pdb",
+          "type": "object"
+        },
+        "peer2peer": {
+          "additionalProperties": false,
+          "description": "Sub-API guards for the two unauthenticated APIs nested under /api.\nWhich route wins for a path that matches both /api and a guard's more\nspecific path is controller behavior: ingress-nginx sorts locations by\ndescending path length, so the guard wins in practice, but that is a\nconvention, not a guarantee. A separate hostname (peer2peer.hostname /\netl.hostname) is the structural alternative for anyone who wants the\nguarantee instead of the convention.",
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "Extra annotations for the peer-to-peer route",
+              "required": [],
+              "title": "annotations"
+            },
+            "clientCASecret": {
+              "default": "",
+              "description": "Secret holding the DNPM CA certificate under ca.crt (required for mtls)",
+              "required": [],
+              "title": "clientCASecret",
+              "type": "string"
+            },
+            "exposure": {
+              "default": "mtls",
+              "description": "How the unauthenticated /api/{usecase}/peer2peer API is exposed:\nmtls (a dedicated route requiring a client certificate) or public",
+              "required": [],
+              "title": "exposure",
+              "type": "string"
+            },
+            "hostname": {
+              "default": "",
+              "description": "Hostname for the peer-to-peer route (\"\" = the shared hostname)",
+              "required": [],
+              "title": "hostname",
+              "type": "string"
+            }
+          },
+          "required": [
+            "exposure",
+            "clientCASecret",
+            "hostname"
+          ],
+          "title": "peer2peer",
           "type": "object"
         },
         "persistence": {
@@ -1128,6 +1364,49 @@
           "required": [],
           "title": "resources"
         },
+        "route": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "HTTPRoute annotations",
+              "required": [],
+              "title": "annotations"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Create a Gateway API HTTPRoute for the backend",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "hostnames": {
+              "description": "Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname)",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "hostnames",
+              "type": "array"
+            },
+            "parentRefs": {
+              "description": "Gateway parentRefs",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "parentRefs",
+              "type": "array"
+            }
+          },
+          "required": [
+            "enabled",
+            "hostnames",
+            "parentRefs"
+          ],
+          "title": "route",
+          "type": "object"
+        },
         "service": {
           "additionalProperties": false,
           "properties": {
@@ -1375,6 +1654,10 @@
         "service",
         "pdb",
         "networkPolicy",
+        "ingress",
+        "route",
+        "peer2peer",
+        "etl",
         "diagnosticMode"
       ],
       "title": "backend",
@@ -1942,6 +2225,117 @@
           "title": "image",
           "type": "object"
         },
+        "ingress": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "Ingress annotations (tpl-rendered)",
+              "required": [],
+              "title": "annotations"
+            },
+            "certManager": {
+              "default": false,
+              "description": "Request a cert-manager certificate (adds kubernetes.io/tls-acme)",
+              "required": [],
+              "title": "certManager",
+              "type": "boolean"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Enable ingress for the portal",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "extraHosts": {
+              "description": "Extra hosts",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraHosts",
+              "type": "array"
+            },
+            "extraPaths": {
+              "description": "Extra paths for the primary host",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraPaths",
+              "type": "array"
+            },
+            "extraRules": {
+              "description": "Full custom rules (tpl-rendered; appended after the generated rules)",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraRules",
+              "type": "array"
+            },
+            "extraTls": {
+              "description": "Extra TLS entries",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraTls",
+              "type": "array"
+            },
+            "hostname": {
+              "default": "{{ .Values.global.dnpm.hostname }}",
+              "description": "Ingress hostname (tpl-rendered); defaults to global.dnpm.hostname",
+              "required": [],
+              "title": "hostname",
+              "type": "string"
+            },
+            "ingressClassName": {
+              "default": "",
+              "description": "Ingress class name",
+              "required": [],
+              "title": "ingressClassName",
+              "type": "string"
+            },
+            "path": {
+              "default": "/",
+              "description": "Ingress path",
+              "required": [],
+              "title": "path",
+              "type": "string"
+            },
+            "pathType": {
+              "default": "Prefix",
+              "description": "Ingress path type",
+              "required": [],
+              "title": "pathType",
+              "type": "string"
+            },
+            "tls": {
+              "default": false,
+              "description": "Enable TLS for the hostname (secret \u003cname\u003e-tls unless extraTls overrides)",
+              "required": [],
+              "title": "tls",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "hostname",
+            "path",
+            "pathType",
+            "ingressClassName",
+            "tls",
+            "certManager",
+            "extraHosts",
+            "extraPaths",
+            "extraTls",
+            "extraRules"
+          ],
+          "title": "ingress",
+          "type": "object"
+        },
         "initContainers": {
           "description": "Init containers (tpl-rendered)",
           "items": {
@@ -2287,6 +2681,49 @@
           "required": [],
           "title": "resources"
         },
+        "route": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "HTTPRoute annotations",
+              "required": [],
+              "title": "annotations"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Create a Gateway API HTTPRoute for the portal",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "hostnames": {
+              "description": "Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname)",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "hostnames",
+              "type": "array"
+            },
+            "parentRefs": {
+              "description": "Gateway parentRefs",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "parentRefs",
+              "type": "array"
+            }
+          },
+          "required": [
+            "enabled",
+            "hostnames",
+            "parentRefs"
+          ],
+          "title": "route",
+          "type": "object"
+        },
         "service": {
           "additionalProperties": false,
           "properties": {
@@ -2525,6 +2962,8 @@
         "pdb",
         "autoscaling",
         "networkPolicy",
+        "ingress",
+        "route",
         "diagnosticMode"
       ],
       "title": "portal",

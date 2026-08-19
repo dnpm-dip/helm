@@ -1,0 +1,10 @@
+{{- if and .Values.portal.enabled .Values.portal.ingress.enabled }}
+{{- include "dnpm.ingress" (dict
+  "context" $
+  "component" "portal"
+  "name" (include "dnpm.portal.fullname" .)
+  "ingress" .Values.portal.ingress
+  "serviceName" (include "dnpm.portal.fullname" .)
+  "servicePort" .Values.portal.service.ports.http
+) }}
+{{- end }}

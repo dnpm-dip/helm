@@ -1,0 +1,49 @@
+{{/*
+Guard route for the unauthenticated /api/{usecase}/etl API. Rendered for
+exposure=mtls or exposure=basicAuth; exposure=public means no dedicated
+route at all (the request already reaches the backend through the general
+/api Ingress above), and validations.yaml already fails the render before
+this template is reached for any other invalid value or a missing secret.
+proxy-body-size stays at 0 here too: this is a SEPARATE Ingress object from
+the general /api route (see DESIGN.md 3.7), so ETL uploads need their own
+copy of the same override, not just the one on the broader route.
+*/}}
+{{- if and .Values.backend.ingress.enabled (ne .Values.backend.etl.exposure "public") }}
+{{- $exposureAnnotations := dict
+  "nginx.ingress.kubernetes.io/rewrite-target" "/$1/etl/$3"
+  "nginx.ingress.kubernetes.io/proxy-body-size" "0"
+-}}
+{{- if eq .Values.backend.etl.exposure "mtls" -}}
+{{- $exposureAnnotations = merge $exposureAnnotations (dict
+  "nginx.ingress.kubernetes.io/auth-tls-secret" (printf "%s/%s" (include "dnpm.namespace" $) (include "dnpm.tplvalues.render" (dict "value" .Values.backend.etl.clientCASecret "context" $)))
+  "nginx.ingress.kubernetes.io/auth-tls-verify-client" "on"
+  "nginx.ingress.kubernetes.io/auth-tls-verify-depth" "1"
+) -}}
+{{- else if eq .Values.backend.etl.exposure "basicAuth" -}}
+{{- $exposureAnnotations = merge $exposureAnnotations (dict
+  "nginx.ingress.kubernetes.io/auth-type" "basic"
+  "nginx.ingress.kubernetes.io/auth-secret" (include "dnpm.tplvalues.render" (dict "value" .Values.backend.etl.basicAuthSecret "context" $))
+) -}}
+{{- end }}
+{{- $ingress := dict
+  "hostname" (.Values.backend.etl.hostname | default .Values.backend.ingress.hostname)
+  "path" "/api/(.*)/etl(/|$)(.*)"
+  "pathType" "ImplementationSpecific"
+  "ingressClassName" .Values.backend.ingress.ingressClassName
+  "tls" .Values.backend.ingress.tls
+  "certManager" .Values.backend.ingress.certManager
+  "annotations" (merge (deepCopy .Values.backend.etl.annotations) $exposureAnnotations)
+  "extraHosts" list
+  "extraPaths" list
+  "extraTls" list
+  "extraRules" list
+-}}
+{{- include "dnpm.ingress" (dict
+  "context" $
+  "component" "backend"
+  "name" (printf "%s-etl" (include "dnpm.backend.fullname" .))
+  "ingress" $ingress
+  "serviceName" (include "dnpm.backend.fullname" .)
+  "servicePort" .Values.backend.service.ports.http
+) }}
+{{- end }}

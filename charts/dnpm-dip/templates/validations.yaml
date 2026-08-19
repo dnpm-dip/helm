@@ -110,3 +110,54 @@ heading rather than interleaving.
 {{- if and (not .Values.backend.persistence.enabled) (not .Values.backend.persistence.acknowledgeEphemeral) -}}
 {{- fail "dnpm-dip: backend.persistence.enabled=false loses every record on restart; set backend.persistence.acknowledgeEphemeral=true to accept that" -}}
 {{- end -}}
+
+{{/* -- Ingress and routing -- */}}
+
+{{/* Every Ingress this chart renders derives its host from
+     global.dnpm.hostname; without it an enabled Ingress has no host to bind.
+     Checked before the exposure guards below so a missing hostname is
+     reported on its own rather than masked by an unrelated missing CA
+     secret (both backend.ingress.enabled and portal.ingress.enabled can be
+     true with the peer2peer/etl guards not even in play, e.g. a headless
+     node). Gateway API HTTPRoute is deliberately excluded here: an empty
+     route.hostnames is a legitimate "let the Gateway listener decide" setup,
+     unlike host-based Ingress routing. */}}
+{{- if and (or .Values.backend.ingress.enabled .Values.portal.ingress.enabled) (not .Values.global.dnpm.hostname) -}}
+{{- fail "dnpm-dip: global.dnpm.hostname is required when any ingress is enabled" -}}
+{{- end -}}
+
+{{/* /api/{usecase}/peer2peer and /api/{usecase}/etl carry no login mechanism
+     of their own; the deployment README is explicit that they must be
+     protected by other means. Fail closed: mtls (or basicAuth for etl)
+     without its secret is a render error, never a silently unprotected
+     endpoint. "public" is an explicit, documented opt-out (e.g. reached only
+     through the polling module or Samply Beam). */}}
+{{- if .Values.backend.ingress.enabled -}}
+{{- if not (has .Values.backend.peer2peer.exposure (list "mtls" "public")) -}}
+{{- fail "dnpm-dip: backend.peer2peer.exposure must be mtls or public" -}}
+{{- end -}}
+{{- if and (eq .Values.backend.peer2peer.exposure "mtls") (not .Values.backend.peer2peer.clientCASecret) -}}
+{{- fail "dnpm-dip: backend.peer2peer.exposure=mtls needs backend.peer2peer.clientCASecret (the DNPM CA); set exposure=public only if the API is reached through the polling module or Samply Beam" -}}
+{{- end -}}
+{{- if not (has .Values.backend.etl.exposure (list "mtls" "basicAuth" "public")) -}}
+{{- fail "dnpm-dip: backend.etl.exposure must be mtls, basicAuth or public" -}}
+{{- end -}}
+{{- if and (eq .Values.backend.etl.exposure "mtls") (not .Values.backend.etl.clientCASecret) -}}
+{{- fail "dnpm-dip: backend.etl.exposure=mtls needs backend.etl.clientCASecret" -}}
+{{- end -}}
+{{- if and (eq .Values.backend.etl.exposure "basicAuth") (not .Values.backend.etl.basicAuthSecret) -}}
+{{- fail "dnpm-dip: backend.etl.exposure=basicAuth needs backend.etl.basicAuthSecret" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* A parent chart cannot enable a subchart's ingress by derivation. Without
+     this guard, an operator who turns on backend/portal ingress while
+     Authup is deployed but its own ingress stays off gets a node whose
+     /auth route silently does not exist: every login dead-ends, the exact
+     failure this chart's URL derivation exists to prevent. Enablement is
+     read through the dnpm.authup.enabled helper (see the shared-secret
+     guard above for why: authup's "enabled" key is deliberately never
+     defaulted in values.yaml). */}}
+{{- if and (or .Values.backend.ingress.enabled .Values.portal.ingress.enabled) (include "dnpm.authup.enabled" .) (not .Values.authup.server.ingress.enabled) -}}
+{{- fail "dnpm-dip: backend.ingress.enabled or portal.ingress.enabled requires authup.server.ingress.enabled=true (set it, or set authup.enabled=false with externalAuthup.url if Authup's route is handled elsewhere)" -}}
+{{- end -}}

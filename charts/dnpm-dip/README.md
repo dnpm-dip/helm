@@ -65,6 +65,11 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | backend.diagnosticMode.command | list | `["sleep"]` | Command overriding the container's command in diagnostic mode |
 | backend.diagnosticMode.enabled | bool | `false` | Start the container with a sleep command and disable probes (debugging) |
 | backend.disableRestartOnChanges | bool | `false` | Skip the rolling restart when the config or the secrets change |
+| backend.etl.annotations | object | `{}` | Extra annotations for the ETL route |
+| backend.etl.basicAuthSecret | string | `""` | Secret with htpasswd content for exposure=basicAuth |
+| backend.etl.clientCASecret | string | `""` | Secret holding the CA certificate that signs the ETL client cert |
+| backend.etl.exposure | string | `"mtls"` | How the unauthenticated /api/{usecase}/etl API is exposed: mtls, basicAuth or public |
+| backend.etl.hostname | string | `""` | Hostname for the ETL route ("" = the shared hostname) |
 | backend.existingConfigMap | string | `""` | Existing ConfigMap providing all three files, replacing the generated one |
 | backend.extraEnvVars | list | `[]` | Extra environment variables for the backend container |
 | backend.extraEnvVarsCM | string | `""` | Extra ConfigMap with environment variables (tpl-rendered name) |
@@ -78,6 +83,18 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | backend.image.registry | string | `"ghcr.io"` | Backend image registry |
 | backend.image.repository | string | `"dnpm-dip/api-gateway"` | Backend image repository |
 | backend.image.tag | string | `"1.3.2"` | Backend image tag |
+| backend.ingress.annotations | object | `{"nginx.ingress.kubernetes.io/proxy-body-size":"0","nginx.ingress.kubernetes.io/proxy-buffer-size":"16k","nginx.ingress.kubernetes.io/proxy-read-timeout":"300","nginx.ingress.kubernetes.io/proxy-send-timeout":"300","nginx.ingress.kubernetes.io/rewrite-target":"/$2"}` | Ingress annotations (tpl-rendered). The defaults are ingress-nginx flavored: the rewrite strips /api, body-size 0 matches the compose setup's client_max_body_size for ETL uploads, and the timeouts cover federated queries |
+| backend.ingress.certManager | bool | `false` | Request a cert-manager certificate (adds kubernetes.io/tls-acme) |
+| backend.ingress.enabled | bool | `false` | Enable ingress for the backend's /api routes (also gates the peer2peer/etl sub-API guards below) |
+| backend.ingress.extraHosts | list | `[]` | Extra hosts |
+| backend.ingress.extraPaths | list | `[]` | Extra paths for the primary host |
+| backend.ingress.extraRules | list | `[]` | Full custom rules (tpl-rendered; appended after the generated rules) |
+| backend.ingress.extraTls | list | `[]` | Extra TLS entries |
+| backend.ingress.hostname | string | `"{{ .Values.global.dnpm.hostname }}"` | Ingress hostname (tpl-rendered); defaults to global.dnpm.hostname |
+| backend.ingress.ingressClassName | string | `""` | Ingress class name |
+| backend.ingress.path | string | `"/api(/|$)(.*)"` | Ingress path. The /api prefix is stripped before the request reaches the backend, which serves at root |
+| backend.ingress.pathType | string | `"ImplementationSpecific"` | Ingress path type |
+| backend.ingress.tls | bool | `false` | Enable TLS for the hostname (secret <name>-tls unless extraTls overrides) |
 | backend.initContainers | list | `[]` | Init containers (tpl-rendered) |
 | backend.lifecycleHooks | object | `{}` | Container lifecycle hooks |
 | backend.livenessProbe.enabled | bool | `true` | Enable the liveness probe (GET /peer2peer/status, the image's own healthcheck) |
@@ -101,6 +118,11 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | backend.pdb.create | bool | `false` | Create a PodDisruptionBudget for the backend |
 | backend.pdb.maxUnavailable | string | `""` | Maximum unavailable pods (defaults to 1 when both are empty) |
 | backend.pdb.minAvailable | string | `""` | Minimum available pods |
+| backend.peer2peer | object | `{"annotations":{},"clientCASecret":"","exposure":"mtls","hostname":""}` | Sub-API guards for the two unauthenticated APIs nested under /api. Which route wins for a path that matches both /api and a guard's more specific path is controller behavior: ingress-nginx sorts locations by descending path length, so the guard wins in practice, but that is a convention, not a guarantee. A separate hostname (peer2peer.hostname / etl.hostname) is the structural alternative for anyone who wants the guarantee instead of the convention. |
+| backend.peer2peer.annotations | object | `{}` | Extra annotations for the peer-to-peer route |
+| backend.peer2peer.clientCASecret | string | `""` | Secret holding the DNPM CA certificate under ca.crt (required for mtls) |
+| backend.peer2peer.exposure | string | `"mtls"` | How the unauthenticated /api/{usecase}/peer2peer API is exposed: mtls (a dedicated route requiring a client certificate) or public |
+| backend.peer2peer.hostname | string | `""` | Hostname for the peer-to-peer route ("" = the shared hostname) |
 | backend.persistence.accessModes | list | `["ReadWriteOnce"]` | Access modes |
 | backend.persistence.acknowledgeEphemeral | bool | `false` | Run without a volume, accepting data loss on every restart |
 | backend.persistence.enabled | bool | `true` | Persist /dnpm_data on a PersistentVolumeClaim |
@@ -125,6 +147,10 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | backend.readinessProbe.timeoutSeconds | int | `5` |  |
 | backend.replicaCount | int | `1` | Number of backend replicas. Only 1 is supported: the node keeps records, logs and the HGNC gene set on a ReadWriteOnce volume |
 | backend.resources | object | `{"limits":{"memory":"2Gi"},"requests":{"cpu":"250m","memory":"512Mi"}}` | Backend container resources |
+| backend.route.annotations | object | `{}` | HTTPRoute annotations |
+| backend.route.enabled | bool | `false` | Create a Gateway API HTTPRoute for the backend |
+| backend.route.hostnames | list | `[]` | Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname) |
+| backend.route.parentRefs | list | `[]` | Gateway parentRefs |
 | backend.service.annotations | object | `{}` | Service annotations (tpl-rendered) |
 | backend.service.clusterIP | string | `""` | Static cluster IP |
 | backend.service.externalTrafficPolicy | string | `"Cluster"` | External traffic policy |
@@ -199,6 +225,18 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | portal.image.registry | string | `"ghcr.io"` | Portal image registry |
 | portal.image.repository | string | `"dnpm-dip/portal"` | Portal image repository |
 | portal.image.tag | string | `"1.35.0"` | Portal image tag |
+| portal.ingress.annotations | object | `{}` | Ingress annotations (tpl-rendered) |
+| portal.ingress.certManager | bool | `false` | Request a cert-manager certificate (adds kubernetes.io/tls-acme) |
+| portal.ingress.enabled | bool | `false` | Enable ingress for the portal |
+| portal.ingress.extraHosts | list | `[]` | Extra hosts |
+| portal.ingress.extraPaths | list | `[]` | Extra paths for the primary host |
+| portal.ingress.extraRules | list | `[]` | Full custom rules (tpl-rendered; appended after the generated rules) |
+| portal.ingress.extraTls | list | `[]` | Extra TLS entries |
+| portal.ingress.hostname | string | `"{{ .Values.global.dnpm.hostname }}"` | Ingress hostname (tpl-rendered); defaults to global.dnpm.hostname |
+| portal.ingress.ingressClassName | string | `""` | Ingress class name |
+| portal.ingress.path | string | `"/"` | Ingress path |
+| portal.ingress.pathType | string | `"Prefix"` | Ingress path type |
+| portal.ingress.tls | bool | `false` | Enable TLS for the hostname (secret <name>-tls unless extraTls overrides) |
 | portal.initContainers | list | `[]` | Init containers (tpl-rendered) |
 | portal.internalApiUrl | string | `""` | Server-side (SSR) API URL ("" = the in-cluster backend Service) |
 | portal.internalAuthupUrl | string | `""` | Server-side (SSR) Authup URL ("" = the in-cluster Authup Service) |
@@ -234,6 +272,10 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | portal.readinessProbe.timeoutSeconds | int | `5` |  |
 | portal.replicaCount | int | `1` | Number of portal replicas (stateless, scale freely) |
 | portal.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Portal container resources |
+| portal.route.annotations | object | `{}` | HTTPRoute annotations |
+| portal.route.enabled | bool | `false` | Create a Gateway API HTTPRoute for the portal |
+| portal.route.hostnames | list | `[]` | Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname) |
+| portal.route.parentRefs | list | `[]` | Gateway parentRefs |
 | portal.service.annotations | object | `{}` | Service annotations (tpl-rendered) |
 | portal.service.clusterIP | string | `""` | Static cluster IP |
 | portal.service.externalTrafficPolicy | string | `"Cluster"` | External traffic policy |

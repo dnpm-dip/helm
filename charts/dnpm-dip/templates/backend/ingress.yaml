@@ -1,0 +1,10 @@
+{{- if .Values.backend.ingress.enabled }}
+{{- include "dnpm.ingress" (dict
+  "context" $
+  "component" "backend"
+  "name" (include "dnpm.backend.fullname" .)
+  "ingress" .Values.backend.ingress
+  "serviceName" (include "dnpm.backend.fullname" .)
+  "servicePort" .Values.backend.service.ports.http
+) }}
+{{- end }}
