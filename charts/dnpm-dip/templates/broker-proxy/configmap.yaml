@@ -40,10 +40,25 @@ data:
       {{- if .Values.brokerProxy.queue.enabled }}
 
       # Proxy to the queue server at the broker that the http polling
-      # module reads from.
-      location /queueserver/ {
+      # module reads from. Same dynamic upstream form (and the same
+      # resolver) as the main location below, for the reason spelled out
+      # there: a literal "proxy_pass https://host/" is resolved at
+      # config-PARSE time, so an unresolvable broker aborts the whole
+      # config with "[emerg] host not found in upstream" - taking down the
+      # connector path, the HGNC mirror and the polling intake with it,
+      # because every server block lives in this one file.
+      # A regex location with a capture, not the prefix location the
+      # literal form used: with a variable upstream nginx passes
+      # $request_uri unchanged, so the "/" that the literal proxy_pass
+      # ended in (the /queueserver/ prefix strip) has to be reproduced
+      # explicitly.
+      location ~ ^/queueserver/(.*)$ {
+        {{- if .Values.brokerProxy.resolver }}
+        resolver {{ .Values.brokerProxy.resolver }} valid=30s;
+        {{- end }}
         proxy_set_header Host "{{ .Values.brokerProxy.queue.host }}";
-        proxy_pass {{ .Values.brokerProxy.upstream }}/;
+        set $upstream {{ .Values.brokerProxy.upstream }}/$1$is_args$args;
+        proxy_pass $upstream;
       }
       {{- end }}
 
