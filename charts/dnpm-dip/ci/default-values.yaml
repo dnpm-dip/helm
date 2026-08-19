@@ -1,0 +1,46 @@
+# Baseline: the Authup subchart with its built-in PostgreSQL, no broker
+# proxy (the connector only needs a peer list, and CI kind clusters have no
+# egress to a real broker), an explicit broker base URL so boot never blocks
+# on an unreachable one, and no persistence (kind ships no provisioner worth
+# waiting on).
+site:
+  id: CI
+  name: KindDefault
+
+backend:
+  connector:
+    broker:
+      baseUrl: http://broker.invalid
+  persistence:
+    enabled: false
+    acknowledgeEphemeral: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+portal:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+brokerProxy:
+  enabled: false
+
+polling:
+  enabled: false
+
+authup:
+  postgresql:
+    persistence:
+      enabled: false
+  server:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi

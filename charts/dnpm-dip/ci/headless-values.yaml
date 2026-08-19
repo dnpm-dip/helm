@@ -1,0 +1,39 @@
+# Headless (API-only) node: portal.enabled=false. Proves the chart renders a
+# node with no portal object at all, e.g. for a site whose users reach it
+# only through another site's portal or through the polling module.
+site:
+  id: CI
+  name: KindHeadless
+
+backend:
+  connector:
+    broker:
+      baseUrl: http://broker.invalid
+  persistence:
+    enabled: false
+    acknowledgeEphemeral: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+portal:
+  enabled: false
+
+brokerProxy:
+  enabled: false
+
+polling:
+  enabled: false
+
+authup:
+  postgresql:
+    persistence:
+      enabled: false
+  server:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi

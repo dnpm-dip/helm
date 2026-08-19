@@ -1,0 +1,184 @@
+# Broker forward proxy + polling module, wired end to end: proves the
+# outbound mTLS proxy, its /queueserver/ location and the polling module's
+# intake all render and reference each other correctly. The certificate
+# material below is the published dummy client cert/key pair from
+# dnpm/deployment's certs/*.template.pem (safe to embed, matching pair so
+# nginx's proxy_ssl_certificate/proxy_ssl_certificate_key load cleanly at
+# boot); the caChain value reuses the dummy server cert as a syntactically
+# valid trust-anchor placeholder, since nginx only needs a parseable PEM at
+# startup and never dials the real broker in this scenario (the connector
+# only fetches a peer list, deferred to request time by the proxy's dynamic
+# "set $upstream" resolution).
+site:
+  id: CI
+  name: KindBroker
+
+backend:
+  persistence:
+    enabled: false
+    acknowledgeEphemeral: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+portal:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+brokerProxy:
+  enabled: true
+  queue:
+    enabled: true
+    host: ci.queue.dnpm.invalid
+  tls:
+    clientCert: |
+      -----BEGIN CERTIFICATE-----
+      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
+      -----END CERTIFICATE-----
+    clientKey: |
+      -----BEGIN PRIVATE KEY-----
+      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
+      6TMWrnel5OVVhedBd43y6CBy3Ad2EQ==
+      -----END PRIVATE KEY-----
+    caChain: |
+      -----BEGIN CERTIFICATE-----
+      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
+      -----END CERTIFICATE-----
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+polling:
+  enabled: true
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+authup:
+  postgresql:
+    persistence:
+      enabled: false
+  server:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi

@@ -1,0 +1,124 @@
+** DNPM:DIP has been installed as release {{ .Release.Name }}. **
+
+{{- $portalUrl := include "dnpm.portalUrl" . }}
+{{- $apiUrl := include "dnpm.apiUrl" . }}
+{{- $authupUrl := include "dnpm.authup.publicUrl" . }}
+{{- $authupInternalUrl := include "dnpm.authup.internalUrl" . }}
+
+Site identity:
+  As registered with the DNPM broker (LOCAL_SITE): {{ printf "%s:%s" .Values.site.id .Values.site.name }}
+
+{{- if .Values.portal.enabled }}
+
+Portal (clinician-facing UI):
+{{- if $portalUrl }}
+  URL: {{ $portalUrl }}
+{{- else }}
+  In-cluster URL: http://{{ include "dnpm.portal.fullname" . }}.{{ include "dnpm.namespace" . }}.svc:{{ .Values.portal.service.ports.http }}
+  (port-forward: kubectl -n {{ include "dnpm.namespace" . }} port-forward svc/{{ include "dnpm.portal.fullname" . }} 3000:{{ .Values.portal.service.ports.http }})
+  NOTE: no public URL is configured. Set global.dnpm.hostname (or
+  portal.publicUrl) and enable portal.ingress / portal.route, or the portal
+  is only reachable through the port-forward above.
+{{- end }}
+{{- else }}
+
+Portal: disabled (headless node, API-only). Peers and the broker still reach
+this node through the backend below.
+{{- end }}
+
+Backend (api-gateway):
+{{- if $apiUrl }}
+  Public API URL (HATEOAS_HOST): {{ $apiUrl }}
+{{- else }}
+  In-cluster URL: http://{{ include "dnpm.backend.fullname" . }}.{{ include "dnpm.namespace" . }}.svc:{{ .Values.backend.service.ports.http }}
+  (port-forward: kubectl -n {{ include "dnpm.namespace" . }} port-forward svc/{{ include "dnpm.backend.fullname" . }} 9000:{{ .Values.backend.service.ports.http }})
+  NOTE: no public URL is configured. Set global.dnpm.hostname (or
+  backend.publicUrl) and enable backend.ingress / backend.route. Every peer
+  and the broker call HATEOAS_HOST back, so a missing public URL is the
+  usual reason a node cannot be reached by anyone else.
+{{- end }}
+
+{{- if include "dnpm.authup.enabled" . }}
+
+Authup (identity provider, managed by this release):
+{{- if $authupUrl }}
+  Public URL: {{ $authupUrl }}
+{{- end }}
+  In-cluster URL: {{ $authupInternalUrl }}
+{{- else }}
+
+Authup (identity provider, external):
+  URL: {{ $authupUrl | default .Values.externalAuthup.url }}
+  In-cluster URL used by the backend and the portal's server side: {{ $authupInternalUrl }}
+{{- end }}
+
+Credentials:
+{{- if include "dnpm.authup.enabled" . }}
+  Authup admin username: admin
+{{- if .Values.auth.existingSecret }}
+  Authup admin password: stored in your secret "{{ include "dnpm.auth.secretName" . }}" (key: {{ .Values.auth.secretKeys.adminPasswordKey }})
+{{- else }}
+  Authup admin password:
+    kubectl -n {{ include "dnpm.namespace" . }} get secret {{ include "dnpm.auth.secretName" . }} -o jsonpath='{.data.{{ .Values.auth.secretKeys.adminPasswordKey }}}' | base64 -d
+{{- end }}
+{{- end }}
+  Backend system-client secret (the credential the backend authenticates to Authup with):
+    kubectl -n {{ include "dnpm.namespace" . }} get secret {{ include "dnpm.authup.clientSecretName" . }} -o jsonpath='{.data.{{ include "dnpm.authup.clientSecretKey" . }}}' | base64 -d
+{{- if not .Values.auth.existingSecret }}
+  Backend application secret (signs session/CSRF cookies):
+    kubectl -n {{ include "dnpm.namespace" . }} get secret {{ include "dnpm.auth.secretName" . }} -o jsonpath='{.data.{{ .Values.auth.secretKeys.applicationSecretKey }}}' | base64 -d
+{{- end }}
+
+{{- if .Values.backend.ingress.enabled }}
+
+Sub-API exposure (/api/*/peer2peer and /api/*/etl carry no login of their own):
+  peer2peer: {{ .Values.backend.peer2peer.exposure }}
+  etl:       {{ .Values.backend.etl.exposure }}
+{{- if or (eq .Values.backend.peer2peer.exposure "public") (eq .Values.backend.etl.exposure "public") }}
+
+!! WARNING: at least one unauthenticated sub-API is exposed with exposure=public.
+   peer2peer and etl carry no login mechanism of their own; "public" is meant
+   only for a node reached exclusively through the polling module or Samply
+   Beam. Anyone who can route to the public hostname can call it. Switch to
+   mtls (peer2peer/etl) or basicAuth (etl) unless you have verified this node
+   is not otherwise reachable.
+{{- end }}
+{{- else }}
+
+Sub-API exposure: backend.ingress is disabled, so /api/*/peer2peer and
+/api/*/etl are not publicly reachable at all (fine for peer2peer.baseUrl
+peers on a private network, or a polling-only node).
+{{- end }}
+
+{{- if and (not .Values.auth.existingSecret) (not .Values.auth.adminPassword) (not .Values.auth.systemClientSecret) (not .Values.auth.applicationSecret) }}
+
+NOTE: credentials above were generated via lookup. This is NOT compatible
+with pure GitOps renders (helm template / ArgoCD): every sync would apply a
+new random value, because lookup is inert outside a live `helm install` /
+`helm upgrade`. In GitOps setups, set explicit auth values or auth.existingSecret.
+{{- end }}
+
+{{- if and .Values.portal.enabled (not $portalUrl) $apiUrl }}
+
+WARNING: the portal has no resolvable public URL (portal.publicUrl /
+portal.ingress / portal.route). Its origin cannot be appended to Authup's
+trusted origins, and logins from the portal will fail after the OAuth2
+redirect.
+{{- end }}
+
+{{- if eq .Values.backend.connector.type "broker" }}
+{{- if not .Values.brokerProxy.enabled }}
+
+NOTE: connector.type=broker with brokerProxy.enabled=false: backend.connector.broker.baseUrl
+({{ .Values.backend.connector.broker.baseUrl }}) must already point at a
+working egress path to the DNPM broker (your own proxy, a NetworkPolicy
+egress allow, or direct internet access).
+{{- end }}
+{{- end }}
+
+{{- if $apiUrl }}
+
+Changing backend.publicUrl / global.dnpm.hostname later changes HATEOAS_HOST:
+the broker and every peer must be told about the new address, or this site
+becomes unreachable to them.
+{{- end }}
