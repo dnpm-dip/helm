@@ -19,7 +19,7 @@ in-cluster backend Service, so SSR traffic never leaves the cluster.
 {{- if .Values.portal.internalApiUrl -}}
 {{- include "dnpm.assertUrlScheme" (dict "value" (include "dnpm.tplvalues.render" (dict "value" .Values.portal.internalApiUrl "context" .)) "name" "portal.internalApiUrl") -}}
 {{- else -}}
-{{- printf "http://%s:9000" (include "dnpm.backend.fullname" .) -}}
+{{- printf "http://%s:%v" (include "dnpm.backend.fullname" .) .Values.backend.service.ports.http -}}
 {{- end -}}
 {{- end -}}
 

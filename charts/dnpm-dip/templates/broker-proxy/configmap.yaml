@@ -70,10 +70,10 @@ data:
       listen 8080;
       client_max_body_size 0;
       location /api/ {
-        proxy_pass http://{{ include "dnpm.backend.fullname" . }}:9000/;
+        proxy_pass http://{{ include "dnpm.backend.fullname" . }}:{{ .Values.backend.service.ports.http }}/;
       }
       location / {
-        proxy_pass http://{{ include "dnpm.backend.fullname" . }}:9000;
+        proxy_pass http://{{ include "dnpm.backend.fullname" . }}:{{ .Values.backend.service.ports.http }};
       }
     }
     {{- end }}
