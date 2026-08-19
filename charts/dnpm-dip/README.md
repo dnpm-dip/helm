@@ -167,7 +167,94 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | global.imageRegistry | string | `""` | Global image registry override |
 | nameOverride | string | `""` | Override the chart name |
 | namespaceOverride | string | `""` | Override the release namespace |
-| portal.publicUrl | string | `""` | Browser-facing base URL of the portal. Empty derives it from global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/). |
+| portal.affinity | object | `{}` | Affinity (overrides the anti-affinity preset when set) |
+| portal.apiUrl | string | `""` | Browser-facing API URL ("" = the derived API URL). Must be reachable from the user's browser, never a cluster-internal name |
+| portal.args | list | `[]` | Override the container args |
+| portal.authupClientId | string | `"admin-console"` | OAuth2 client the portal logs in with |
+| portal.authupRealmId | string | `"master"` | Realm owning that client |
+| portal.authupUrl | string | `""` | Browser-facing Authup URL ("" = derived) |
+| portal.autoscaling.hpa.enabled | bool | `false` | Enable HPA for the portal (the portal is stateless and scales freely) |
+| portal.autoscaling.hpa.maxReplicas | int | `5` | Maximum replicas |
+| portal.autoscaling.hpa.minReplicas | int | `2` | Minimum replicas |
+| portal.autoscaling.hpa.targetCPU | int | `75` | Target CPU utilization percentage |
+| portal.autoscaling.hpa.targetMemory | string | `""` | Target memory utilization percentage |
+| portal.command | list | `[]` | Override the container command |
+| portal.config | object | `{}` | Extra environment variables rendered literally into the env ConfigMap. Colliding with a first-class NUXT_* env name (see _portal-env.tpl) fails the render |
+| portal.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. readOnlyRootFilesystem defaults to false: whether the portal image tolerates a read-only root is an open design item (DESIGN.md open item 3), to be settled against the real image |
+| portal.customLivenessProbe | object | `{}` | Custom liveness probe |
+| portal.customReadinessProbe | object | `{}` | Custom readiness probe |
+| portal.customStartupProbe | object | `{}` | Custom startup probe overriding the structured one |
+| portal.diagnosticMode.args | list | `["infinity"]` | Args overriding the container's args in diagnostic mode |
+| portal.diagnosticMode.command | list | `["sleep"]` | Command overriding the container's command in diagnostic mode |
+| portal.diagnosticMode.enabled | bool | `false` | Start the container with a sleep command and disable probes (debugging) |
+| portal.disableRestartOnChanges | bool | `false` | Skip the rolling restart when the config changes |
+| portal.enabled | bool | `true` | Deploy the portal UI (false = an API-only node) |
+| portal.extraEnvVars | list | `[]` | Extra environment variables for the portal container |
+| portal.extraEnvVarsCM | string | `""` | Extra ConfigMap with environment variables (tpl-rendered name) |
+| portal.extraEnvVarsSecret | string | `""` | Extra Secret with environment variables (tpl-rendered name) |
+| portal.extraVolumeMounts | list | `[]` | Extra volume mounts (tpl-rendered) |
+| portal.extraVolumes | list | `[]` | Extra volumes (tpl-rendered) |
+| portal.hostAliases | list | `[]` | Pod host aliases |
+| portal.image.pullPolicy | string | `"IfNotPresent"` | Portal image pull policy |
+| portal.image.registry | string | `"ghcr.io"` | Portal image registry |
+| portal.image.repository | string | `"dnpm-dip/portal"` | Portal image repository |
+| portal.image.tag | string | `"1.35.0"` | Portal image tag |
+| portal.initContainers | list | `[]` | Init containers (tpl-rendered) |
+| portal.internalApiUrl | string | `""` | Server-side (SSR) API URL ("" = the in-cluster backend Service) |
+| portal.internalAuthupUrl | string | `""` | Server-side (SSR) Authup URL ("" = the in-cluster Authup Service) |
+| portal.lifecycleHooks | object | `{}` | Container lifecycle hooks |
+| portal.livenessProbe.enabled | bool | `true` | Enable the liveness probe |
+| portal.livenessProbe.failureThreshold | int | `3` |  |
+| portal.livenessProbe.initialDelaySeconds | int | `0` |  |
+| portal.livenessProbe.periodSeconds | int | `30` |  |
+| portal.livenessProbe.successThreshold | int | `1` |  |
+| portal.livenessProbe.timeoutSeconds | int | `5` |  |
+| portal.networkPolicy.allowExternal | bool | `true` | Allow ingress from anywhere |
+| portal.networkPolicy.allowExternalEgress | bool | `true` | Allow all egress |
+| portal.networkPolicy.enabled | bool | `false` | Create a NetworkPolicy for the portal |
+| portal.networkPolicy.extraEgress | list | `[]` | Extra egress rules |
+| portal.networkPolicy.extraIngress | list | `[]` | Extra ingress rules |
+| portal.networkPolicy.ingressNSMatchLabels | object | `{}` | Namespace labels allowed to connect when allowExternal is false |
+| portal.networkPolicy.ingressPodMatchLabels | object | `{}` | Pod labels allowed to connect when allowExternal is false |
+| portal.nodeSelector | object | `{}` | Node selector |
+| portal.pdb.create | bool | `false` | Create a PodDisruptionBudget for the portal |
+| portal.pdb.maxUnavailable | string | `""` | Maximum unavailable pods (defaults to 1 when both are empty) |
+| portal.pdb.minAvailable | string | `""` | Minimum available pods |
+| portal.podAnnotations | object | `{}` | Pod annotations (tpl-rendered) |
+| portal.podAntiAffinityPreset | string | `"soft"` | Pod anti-affinity preset: soft, hard or "" |
+| portal.podLabels | object | `{}` | Pod labels (tpl-rendered) |
+| portal.podSecurityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod security context |
+| portal.priorityClassName | string | `""` | Priority class name |
+| portal.publicUrl | string | `""` | Public portal URL ("" = derived from global.dnpm.hostname) |
+| portal.readinessProbe.enabled | bool | `true` | Enable the readiness probe |
+| portal.readinessProbe.failureThreshold | int | `3` |  |
+| portal.readinessProbe.initialDelaySeconds | int | `0` |  |
+| portal.readinessProbe.periodSeconds | int | `10` |  |
+| portal.readinessProbe.successThreshold | int | `1` |  |
+| portal.readinessProbe.timeoutSeconds | int | `5` |  |
+| portal.replicaCount | int | `1` | Number of portal replicas (stateless, scale freely) |
+| portal.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Portal container resources |
+| portal.service.annotations | object | `{}` | Service annotations (tpl-rendered) |
+| portal.service.clusterIP | string | `""` | Static cluster IP |
+| portal.service.externalTrafficPolicy | string | `"Cluster"` | External traffic policy |
+| portal.service.extraPorts | list | `[]` | Extra service ports |
+| portal.service.loadBalancerIP | string | `""` | LoadBalancer IP |
+| portal.service.loadBalancerSourceRanges | list | `[]` | LoadBalancer source ranges |
+| portal.service.nodePorts.http | string | `""` | Node port ("" = auto-assign) |
+| portal.service.ports.http | int | `3000` | Service HTTP port (the container port is fixed at 3000) |
+| portal.service.sessionAffinity | string | `"None"` | Session affinity |
+| portal.service.sessionAffinityConfig | object | `{}` | Session affinity config |
+| portal.service.type | string | `"ClusterIP"` | Service type |
+| portal.sidecars | list | `[]` | Sidecar containers (tpl-rendered) |
+| portal.startupProbe.enabled | bool | `true` | Enable the startup probe |
+| portal.startupProbe.failureThreshold | int | `24` |  |
+| portal.startupProbe.initialDelaySeconds | int | `5` |  |
+| portal.startupProbe.periodSeconds | int | `5` |  |
+| portal.startupProbe.successThreshold | int | `1` |  |
+| portal.startupProbe.timeoutSeconds | int | `5` |  |
+| portal.terminationGracePeriodSeconds | int | `30` | Pod termination grace period |
+| portal.tolerations | list | `[]` | Tolerations |
+| portal.topologySpreadConstraints | list | `[]` | Topology spread constraints (a missing labelSelector is filled with the pod's selector labels) |
 | serviceAccount.annotations | object | `{}` | ServiceAccount annotations |
 | serviceAccount.automountServiceAccountToken | bool | `false` | Mount the API token into the pods |
 | serviceAccount.create | bool | `true` | Create a ServiceAccount for the workloads |

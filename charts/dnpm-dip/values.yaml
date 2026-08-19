@@ -362,9 +362,255 @@ backend:
 ## @section Portal
 
 portal:
-  # -- Browser-facing base URL of the portal. Empty derives it from
-  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/).
+  # -- Deploy the portal UI (false = an API-only node)
+  enabled: true
+  # -- Number of portal replicas (stateless, scale freely)
+  replicaCount: 1
+  # -- Public portal URL ("" = derived from global.dnpm.hostname)
   publicUrl: ""
+  # -- Browser-facing API URL ("" = the derived API URL). Must be reachable
+  # from the user's browser, never a cluster-internal name
+  apiUrl: ""
+  # -- Server-side (SSR) API URL ("" = the in-cluster backend Service)
+  internalApiUrl: ""
+  # -- Browser-facing Authup URL ("" = derived)
+  authupUrl: ""
+  # -- Server-side (SSR) Authup URL ("" = the in-cluster Authup Service)
+  internalAuthupUrl: ""
+  # -- OAuth2 client the portal logs in with
+  authupClientId: admin-console
+  # -- Realm owning that client
+  authupRealmId: master
+  image:
+    # -- Portal image registry
+    registry: ghcr.io
+    # -- Portal image repository
+    repository: dnpm-dip/portal
+    # -- Portal image tag
+    tag: "1.35.0"
+    # -- Portal image pull policy
+    pullPolicy: IfNotPresent
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Extra environment variables rendered literally into the env ConfigMap.
+  # Colliding with a first-class NUXT_* env name (see _portal-env.tpl) fails
+  # the render
+  config: {}
+  # -- Skip the rolling restart when the config changes
+  disableRestartOnChanges: false
+  # -- Override the container command
+  command: []
+  # -- Override the container args
+  args: []
+  # -- Extra environment variables for the portal container
+  extraEnvVars: []
+  # -- Extra ConfigMap with environment variables (tpl-rendered name)
+  extraEnvVarsCM: ""
+  # -- Extra Secret with environment variables (tpl-rendered name)
+  extraEnvVarsSecret: ""
+  # -- Extra volumes (tpl-rendered)
+  extraVolumes: []
+  # -- Extra volume mounts (tpl-rendered)
+  extraVolumeMounts: []
+  # -- Init containers (tpl-rendered)
+  initContainers: []
+  # -- Sidecar containers (tpl-rendered)
+  sidecars: []
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Container lifecycle hooks
+  lifecycleHooks: {}
+  # -- Pod host aliases
+  hostAliases: []
+  # -- Pod termination grace period
+  terminationGracePeriodSeconds: 30
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod annotations (tpl-rendered)
+  podAnnotations: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod labels (tpl-rendered)
+  podLabels: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod security context
+  podSecurityContext:
+    enabled: true
+    fsGroup: 1000
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Container security context. readOnlyRootFilesystem defaults to false:
+  # whether the portal image tolerates a read-only root is an open design
+  # item (DESIGN.md open item 3), to be settled against the real image
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+    readOnlyRootFilesystem: false
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Portal container resources
+  resources:
+    # @schema
+    # additionalProperties: true
+    # @schema
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    # @schema
+    # additionalProperties: true
+    # @schema
+    limits:
+      memory: 512Mi
+  startupProbe:
+    # -- Enable the startup probe
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 24
+    successThreshold: 1
+  livenessProbe:
+    # -- Enable the liveness probe
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  readinessProbe:
+    # -- Enable the readiness probe
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Custom startup probe overriding the structured one
+  customStartupProbe: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Custom liveness probe
+  customLivenessProbe: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Custom readiness probe
+  customReadinessProbe: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Node selector
+  nodeSelector: {}
+  # -- Tolerations
+  tolerations: []
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Affinity (overrides the anti-affinity preset when set)
+  affinity: {}
+  # -- Pod anti-affinity preset: soft, hard or ""
+  podAntiAffinityPreset: soft
+  # -- Topology spread constraints (a missing labelSelector is filled with the pod's selector labels)
+  topologySpreadConstraints: []
+  # -- Priority class name
+  priorityClassName: ""
+  service:
+    # -- Service type
+    type: ClusterIP
+    ports:
+      # -- Service HTTP port (the container port is fixed at 3000)
+      http: 3000
+    nodePorts:
+      # -- Node port ("" = auto-assign)
+      http: ""
+    # -- Static cluster IP
+    clusterIP: ""
+    # -- LoadBalancer IP
+    loadBalancerIP: ""
+    # -- LoadBalancer source ranges
+    loadBalancerSourceRanges: []
+    # -- External traffic policy
+    externalTrafficPolicy: Cluster
+    # -- Session affinity
+    sessionAffinity: None
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Session affinity config
+    sessionAffinityConfig: {}
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Service annotations (tpl-rendered)
+    annotations: {}
+    # -- Extra service ports
+    extraPorts: []
+  pdb:
+    # -- Create a PodDisruptionBudget for the portal
+    create: false
+    # -- Minimum available pods
+    minAvailable: ""
+    # -- Maximum unavailable pods (defaults to 1 when both are empty)
+    maxUnavailable: ""
+  autoscaling:
+    hpa:
+      # -- Enable HPA for the portal (the portal is stateless and scales freely)
+      enabled: false
+      # -- Minimum replicas
+      minReplicas: 2
+      # -- Maximum replicas
+      maxReplicas: 5
+      # -- Target CPU utilization percentage
+      targetCPU: 75
+      # -- Target memory utilization percentage
+      targetMemory: ""
+  networkPolicy:
+    # -- Create a NetworkPolicy for the portal
+    enabled: false
+    # -- Allow ingress from anywhere
+    allowExternal: true
+    # -- Allow all egress
+    allowExternalEgress: true
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Pod labels allowed to connect when allowExternal is false
+    ingressPodMatchLabels: {}
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Namespace labels allowed to connect when allowExternal is false
+    ingressNSMatchLabels: {}
+    # -- Extra ingress rules
+    extraIngress: []
+    # -- Extra egress rules
+    extraEgress: []
+  diagnosticMode:
+    # -- Start the container with a sleep command and disable probes (debugging)
+    enabled: false
+    # -- Command overriding the container's command in diagnostic mode
+    command:
+      - sleep
+    # -- Args overriding the container's args in diagnostic mode
+    args:
+      - infinity
 
 ## @section Broker forward proxy
 

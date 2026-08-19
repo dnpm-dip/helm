@@ -1,0 +1,33 @@
+{{- if and .Values.portal.enabled .Values.portal.autoscaling.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "dnpm.portal.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "portal") | nindent 4 }}
+  annotations: {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "dnpm.portal.fullname" . }}
+  minReplicas: {{ .Values.portal.autoscaling.hpa.minReplicas }}
+  maxReplicas: {{ .Values.portal.autoscaling.hpa.maxReplicas }}
+  metrics:
+    {{- if .Values.portal.autoscaling.hpa.targetCPU }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.portal.autoscaling.hpa.targetCPU }}
+    {{- end }}
+    {{- if .Values.portal.autoscaling.hpa.targetMemory }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.portal.autoscaling.hpa.targetMemory }}
+    {{- end }}
+{{- end }}

@@ -1,0 +1,148 @@
+{{- if .Values.portal.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dnpm.portal.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "portal") | nindent 4 }}
+  annotations: {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  {{- if not .Values.portal.autoscaling.hpa.enabled }}
+  replicas: {{ .Values.portal.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels: {{- include "dnpm.matchLabels" (dict "context" $ "component" "portal") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "dnpm.labels" (dict "context" $ "component" "portal") | nindent 8 }}
+        {{- if .Values.portal.podLabels }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.podLabels "context" $) | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- if not .Values.portal.disableRestartOnChanges }}
+        checksum/env: {{ include "dnpm.portal.configEnv" . | sha256sum }}
+        {{- end }}
+        {{- if .Values.portal.podAnnotations }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.podAnnotations "context" $) | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "dnpm.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "dnpm.images.pullSecrets" (dict "images" (list .Values.portal.image) "global" .Values.global "context" $) | nindent 6 }}
+      {{- if .Values.portal.podSecurityContext.enabled }}
+      securityContext: {{- include "dnpm.podSecurityContext" .Values.portal.podSecurityContext | nindent 8 }}
+      {{- end }}
+      {{- if .Values.portal.priorityClassName }}
+      priorityClassName: {{ .Values.portal.priorityClassName }}
+      {{- end }}
+      {{- if .Values.portal.hostAliases }}
+      hostAliases: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.hostAliases "context" $) | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.portal.terminationGracePeriodSeconds }}
+      {{- if .Values.portal.affinity }}
+      affinity: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.affinity "context" $) | nindent 8 }}
+      {{- else if .Values.portal.podAntiAffinityPreset }}
+      affinity: {{- include "dnpm.affinity" (dict "context" $ "component" "portal" "preset" .Values.portal.podAntiAffinityPreset) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.portal.nodeSelector }}
+      nodeSelector: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.nodeSelector "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.portal.tolerations }}
+      tolerations: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.tolerations "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.portal.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- include "dnpm.topologySpreadConstraints" (dict "context" $ "component" "portal" "constraints" .Values.portal.topologySpreadConstraints) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.portal.initContainers }}
+      initContainers: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.initContainers "context" $) | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: portal
+          image: {{ include "dnpm.images.image" (dict "imageRoot" .Values.portal.image "global" .Values.global "chart" .Chart) }}
+          imagePullPolicy: {{ .Values.portal.image.pullPolicy }}
+          {{- if .Values.portal.containerSecurityContext.enabled }}
+          securityContext: {{- include "dnpm.containerSecurityContext" .Values.portal.containerSecurityContext | nindent 12 }}
+          {{- end }}
+          {{- if .Values.portal.diagnosticMode.enabled }}
+          command: {{- toYaml .Values.portal.diagnosticMode.command | nindent 12 }}
+          args: {{- toYaml .Values.portal.diagnosticMode.args | nindent 12 }}
+          {{- else }}
+          {{- if .Values.portal.command }}
+          command: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.command "context" $) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.portal.args }}
+          args: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.args "context" $) | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ printf "%s-env" (include "dnpm.portal.fullname" .) }}
+            {{- if .Values.portal.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ include "dnpm.tplvalues.render" (dict "value" .Values.portal.extraEnvVarsCM "context" $) }}
+            {{- end }}
+            {{- if .Values.portal.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ include "dnpm.tplvalues.render" (dict "value" .Values.portal.extraEnvVarsSecret "context" $) }}
+            {{- end }}
+          env:
+            - name: npm_config_cache
+              value: /tmp/.npm-cache
+            {{- if .Values.portal.extraEnvVars }}
+            {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.extraEnvVars "context" $) | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          {{- if not .Values.portal.diagnosticMode.enabled }}
+          {{- if .Values.portal.customStartupProbe }}
+          startupProbe: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.customStartupProbe "context" $) | nindent 12 }}
+          {{- else if .Values.portal.startupProbe.enabled }}
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            {{- omit .Values.portal.startupProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- if .Values.portal.customLivenessProbe }}
+          livenessProbe: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.customLivenessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.portal.livenessProbe.enabled }}
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            {{- omit .Values.portal.livenessProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- if .Values.portal.customReadinessProbe }}
+          readinessProbe: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.customReadinessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.portal.readinessProbe.enabled }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            {{- omit .Values.portal.readinessProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- if .Values.portal.resources }}
+          resources: {{- toYaml .Values.portal.resources | nindent 12 }}
+          {{- end }}
+          {{- if .Values.portal.lifecycleHooks }}
+          lifecycle: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.lifecycleHooks "context" $) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.portal.extraVolumeMounts }}
+            {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.extraVolumeMounts "context" $) | nindent 12 }}
+            {{- end }}
+        {{- if .Values.portal.sidecars }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.sidecars "context" $) | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.portal.extraVolumes }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.extraVolumes "context" $) | nindent 8 }}
+        {{- end }}
+{{- end }}

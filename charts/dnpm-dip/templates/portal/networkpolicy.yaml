@@ -1,0 +1,56 @@
+{{- if and .Values.portal.enabled .Values.portal.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "dnpm.portal.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "portal") | nindent 4 }}
+  annotations: {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "dnpm.matchLabels" (dict "context" $ "component" "portal") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - port: 3000
+          protocol: TCP
+      {{- if not .Values.portal.networkPolicy.allowExternal }}
+      {{- /* An empty `from:` would mean allow-all — always emit at least the
+             same-namespace baseline peer (the ingress controller commonly
+             lives outside this namespace; ingressNSMatchLabels covers it). */}}
+      from:
+        - podSelector: {}
+        {{- if .Values.portal.networkPolicy.ingressPodMatchLabels }}
+        - podSelector:
+            matchLabels: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.networkPolicy.ingressPodMatchLabels "context" $) | nindent 14 }}
+        {{- end }}
+        {{- if .Values.portal.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.networkPolicy.ingressNSMatchLabels "context" $) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+    {{- if .Values.portal.networkPolicy.extraIngress }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.networkPolicy.extraIngress "context" $) | nindent 4 }}
+    {{- end }}
+  egress:
+    {{- if .Values.portal.networkPolicy.allowExternalEgress }}
+    - {}
+    {{- else }}
+    # DNS
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # backend + Authup within the release
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- end }}
+    {{- if .Values.portal.networkPolicy.extraEgress }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.portal.networkPolicy.extraEgress "context" $) | nindent 4 }}
+    {{- end }}
+{{- end }}
