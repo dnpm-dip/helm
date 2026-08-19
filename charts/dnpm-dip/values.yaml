@@ -68,6 +68,19 @@ backend:
   # -- Public API URL ("" = <global.dnpm.hostname>/api). Must match what the
   # broker knows about this site
   publicUrl: ""
+  # -- Timezone for the backend's LocalDateTime values
+  timezone: Europe/Berlin
+  randomData:
+    # -- Generate N random Rare Disease records in memory (-1 = off)
+    rd: -1
+    # -- Generate N random Molecular Tumor Board records in memory (-1 = off)
+    mtb: -1
+  # -- Use cases with federated queries enabled, e.g. ["MTB", "RD"]
+  federatedQueryUseCases: []
+  hgnc:
+    # -- URL of the HGNC complete gene set ("" = the broker proxy when enabled,
+    # otherwise the official HUGO URL)
+    genesetUrl: ""
   connector:
     # -- Peer topology: broker (hub and spoke, the DNPM default) or peer2peer
     type: broker
@@ -97,7 +110,8 @@ backend:
       # -- Total size cap for rolled files
       totalSizeCap: 3GB
   # -- Raw overrides for the three mounted files. Note the distinction from
-  # backend.config (Task 7), which holds literal environment variables
+  # backend.config below, which holds literal environment variables, not file
+  # content
   configFiles:
     # -- Raw config.xml content, replacing the generated one ("" = generated)
     configXml: ""
@@ -107,6 +121,13 @@ backend:
     logbackXml: ""
   # -- Existing ConfigMap providing all three files, replacing the generated one
   existingConfigMap: ""
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Extra environment variables rendered literally into the env ConfigMap.
+  # Note the distinction from backend.configFiles above, which holds raw file
+  # content for the three mounted config files, not environment variables
+  config: {}
 
 ## @section Portal
 
