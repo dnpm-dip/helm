@@ -1,10 +1,133 @@
 # dnpm-dip
 
-![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.3.2](https://img.shields.io/badge/AppVersion-1.3.2-informational?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.0?style=flat-square&color=informational) <!-- x-release-please-version -->
+![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.3.2](https://img.shields.io/badge/AppVersion-1.3.2-informational?style=flat-square)
 
-DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the DNPM broker
+DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the DNPM broker It deploys:
 
-**Homepage:** <https://github.com/dnpm-dip>
+- **backend** (api-gateway) - the site's OAuth2-protected REST/HATEOAS API,
+  its broker/peer2peer connector, and the unauthenticated `/api/*/peer2peer`
+  and `/api/*/etl` sub-APIs (see "Protecting the sub-APIs" below).
+- **portal** (optional) - the clinician-facing UI; disable with
+  `portal.enabled=false` for a headless, API-only node.
+- **broker forward proxy** (optional, `brokerProxy.enabled`) - terminates
+  outbound client-certificate mTLS to the DNPM broker on the node's behalf.
+- **HttpPollingModule** (optional, `polling.enabled`) - polls the broker
+  proxy's queue for sites that cannot receive inbound federated-query
+  callbacks directly.
+- optionally, [**Authup**](https://authup.org) as a subchart dependency for
+  the IdP the backend and the portal both authenticate against.
+
+> This chart is pre-1.0: breaking changes land on the middle version digit and
+> are documented in [BREAKING.md](./BREAKING.md). Pin your chart version.
+
+## Installing
+
+```bash
+helm install my-node oci://ghcr.io/dnpm-dip/helm/dnpm-dip --version 0.1.0
+# or
+helm repo add dnpm-dip https://dnpm-dip.github.io/helm
+helm install my-node dnpm-dip/dnpm-dip
+```
+
+`site.id` and `site.name` are required on every install: together they
+compose `LOCAL_SITE`, the identifier the DNPM broker uses for this node.
+Neither may contain a colon.
+
+## Typical production values
+
+```yaml
+site:
+  id: UKT
+  name: Tuebingen
+
+global:
+  dnpm:
+    hostname: dnpm.example.org
+    tls: true
+
+backend:
+  connector:
+    type: broker
+    broker:
+      baseUrl: https://broker.dnpm.example.org
+  ingress:
+    enabled: true
+  peer2peer:
+    exposure: mtls
+    clientCASecret: dnpm-ca
+  etl:
+    exposure: mtls
+    clientCASecret: dnpm-ca
+
+portal:
+  ingress:
+    enabled: true
+
+auth:
+  existingSecret: my-dnpm-auth   # admin-password, system-client-secret, application-secret
+```
+
+## URL derivation: one hostname drives everything
+
+Set `global.dnpm.hostname` (and `global.dnpm.tls`) once and the chart derives
+every other URL from it:
+
+- the backend's public API URL (`HATEOAS_HOST`), served under `<hostname>/api`
+- the portal's public URL, served under `<hostname>/`
+- Authup's public URL, served under `<hostname>/auth/` - both when this chart
+  deploys Authup itself and when it points at an external one
+- the portal's browser-facing API and Authup URLs, and the Authup origin
+  appended to Authup's trusted origins so the portal's login round-trip works
+  out of the box
+
+Each derived URL has its own override for a site that does not put every
+component behind one path on one hostname: `backend.publicUrl`,
+`portal.publicUrl` / `portal.apiUrl` / `portal.authupUrl`, and
+`externalAuthup.url`. Every URL value, derived or explicit, is asserted to
+carry a `http://` or `https://` scheme at render time, not only once some
+other template first consumes it.
+
+Changing `backend.publicUrl` (or `global.dnpm.hostname`) later changes
+`HATEOAS_HOST`: the broker and every peer must be told about the new address,
+or the site becomes unreachable to them.
+
+## Protecting the sub-APIs
+
+`/api/{usecase}/peer2peer` and `/api/{usecase}/etl` carry no login mechanism
+of their own. When `backend.ingress.enabled=true`, the chart fails closed:
+an unprotected exposure mode is never the silent default.
+
+| Sub-API | Value | Modes | Default | Notes |
+|---|---|---|---|---|
+| `/api/*/peer2peer` | `backend.peer2peer.exposure` | `mtls`, `public` | `mtls` | `mtls` requires `backend.peer2peer.clientCASecret` (the DNPM CA). Use `public` only when this API is reached exclusively through the polling module or Samply Beam. |
+| `/api/*/etl` | `backend.etl.exposure` | `mtls`, `basicAuth`, `public` | `mtls` | `mtls` requires `backend.etl.clientCASecret`; `basicAuth` requires `backend.etl.basicAuthSecret` (htpasswd content). |
+
+Choosing `mtls` or `basicAuth` without the matching secret value fails the
+render rather than deploying an unprotected route. `backend.ingress.enabled=false`
+takes both sub-APIs off the public internet entirely (fine for
+`connector.type=peer2peer` peers reached over a private network, or a
+polling-only node).
+
+## The Authup dependency
+
+The Authup subchart dependency requires **authup/helm >= 0.2.2**. Cross-chart
+wiring travels only through `global.dnpm.*` (Helm shares `global` values with
+a subchart's own render context, and nothing else crosses that boundary);
+authup/helm 0.2.0 and 0.2.1 shipped a closed (`additionalProperties: false`)
+`global` values schema that rejected the extra `dnpm` key outright, aborting
+the render the moment `authup.enabled=true`. 0.2.2 reopened `global`.
+
+## GitOps / ArgoCD
+
+The generate-once-keep-forever behavior of empty credential values (the
+Authup admin password, the system client secret, the backend's application
+secret) relies on Helm's `lookup`, which is inert under `helm template` and
+ArgoCD-style renders: every sync would apply a fresh random value, roll the
+backend pod through its checksum annotation, and desync the stored Secret
+from the live credential. When deploying via GitOps, always set explicit
+values under `auth.*` or reference `auth.existingSecret` - the chart prints a
+NOTES warning whenever generated credentials are in play.
 
 ## Maintainers
 
@@ -354,6 +477,3 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | serviceAccount.name | string | `""` | ServiceAccount name ("" = generated from the release name) |
 | site.id | string | `""` | Site identifier as registered with the DNPM broker, e.g. "UKT" |
 | site.name | string | `""` | Human readable site name, e.g. "Tuebingen" |
-
-----------------------------------------------
-Autogenerated from chart metadata using [helm-docs v1.14.2](https://github.com/norwoodj/helm-docs/releases/v1.14.2)

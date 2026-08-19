@@ -7,6 +7,18 @@ guard Authelia's chart lacked when its HPA metrics became dead code.
 A reference resolves when every dot segment walks through the parsed values
 tree; a path that lands in a free-form map (an empty {} or any non-mapping
 leaf) is considered covered by that map.
+
+What this does NOT catch: the opposite direction. A key declared in
+values.yaml but never read by any template (no literal ".Values.foo.bar"
+chain naming it anywhere under templates/**/*) is invisible to this audit -
+it only walks from templates to values.yaml, never the reverse. Such a dead
+value passes both this check and the generated JSON schema (which is
+compiled from values.yaml itself, so it happily documents and validates a
+key nothing reads). This exact blind spot let a dead
+`portal.internalAuthupUrl` value through for part of this chart's initial
+build, before the task that wired it into _portal-env.tpl landed; catching
+a values.yaml key with zero template references needs a separate,
+values.yaml-to-templates pass, which this script does not perform.
 """
 import re
 import sys
