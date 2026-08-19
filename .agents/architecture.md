@@ -119,8 +119,8 @@ its "why" - read DESIGN.md before changing any of these.
 10. **URL values must carry a scheme, and the guarantee now rests on
     unconditional call sites, not a dedicated guard.** `dnpm.assertUrlScheme`
     (`_urls.tpl`) runs whenever `dnpm.apiUrl` / `dnpm.portalUrl` is
-    evaluated, so a scheme-less `backend.publicUrl` or `portal.publicUrl`
-    fails the render wherever one
+    evaluated, so a scheme-less `backend.publicUrl` or
+    `global.dnpm.portalPublicUrl` fails the render wherever one
     of those is evaluated (a THIRD URL, the Authup public URL, used to carry
     the same assertion when `externalAuthup.url` was a real value; now that
     Authup is an unconditional dependency, `dnpm.authup.publicUrl` is
@@ -268,12 +268,16 @@ its "why" - read DESIGN.md before changing any of these.
   (`scripts/check-values-coverage.py`, run by `make lint-values-coverage`
   and CI). Strict schema + a missing key = a silently unusable feature. The
   audit only matches a literal dotted `.Values.foo.bar` chain -
-  `validations.yaml`'s Authup Service-name derivation guard deliberately
-  reads `authup.fullnameOverride` / `authup.nameOverride` via
-  `index .Values.authup "fullnameOverride"` instead, both because
-  `values.yaml` never declares either key (they are Authup's own subchart
-  values, not this chart's) and to avoid a values-coverage false positive
-  for keys this chart intentionally never defaults.
+  `_authup.tpl`'s Authup fullname/port derivation deliberately reads
+  Authup's own `fullnameOverride` / `nameOverride` / `server.service.ports.http`
+  via `index .Values.authup "fullnameOverride"` and
+  `dig "server" "service" "ports" "http" 3000 .Values.authup` instead, both
+  because `values.yaml` never declares those keys (they are Authup's own
+  subchart values, not this chart's) and to avoid a values-coverage false
+  positive for keys this chart intentionally never defaults. The same applies
+  to prose in template COMMENTS: a comment that spells a dotted chain out is
+  matched by the regex just like code, so name such keys without the
+  `.Values.` prefix.
 - **The audit's other blind spot: values read through a VARIABLE.** A shared
   helper that takes a values subtree as an argument and reads fields off it
   (`$route.matches`, `$ing.tls` in `_ingress.tpl`) spells no dotted chain,

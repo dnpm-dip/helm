@@ -85,3 +85,34 @@ rule" above for why removed keys cannot get one.
   Authup subchart's `externalDatabase` values (or its `existingSecret`) so
   the subchart manages the same data, or stay on a pre-`0.2.0` chart
   version.
+
+The portal's public URL moves under `global:` in the same version, and it had
+to: the Authup subchart's trusted origins are pre-wired in this chart's
+`values.yaml` but rendered in the SUBCHART's own context, and Helm shares only
+`global` values across that boundary. A portal URL kept under `portal:` could
+therefore never reach `TRUSTED_ORIGINS`, so a split-hostname install (the
+portal on its own FQDN) rendered Authup's trusted origins from
+`global.dnpm.hostname` alone: the portal's origin was untrusted, the OAuth2
+redirect rejected, every login dead. Silently, with no render error, and
+unrepairable by hand, because Authup re-asserts the `admin-console` client's
+redirect URI from its trusted origins on every boot.
+
+- `portal.publicUrl` -> `global.dnpm.portalPublicUrl`. Same meaning (the
+  browser-facing portal URL, `""` = derived from `global.dnpm.hostname`), new
+  location. `portal.publicUrl` stays declared in `values.yaml` purely so the
+  tripwire in `validations.yaml` can fire on it; leave it empty.
+- New render failure, not a value change: `portal.ingress.hostname` naming a
+  host that is not the host of the derived portal URL now fails. Setting only
+  the Ingress hostname was the same dead login in a different spelling; point
+  `global.dnpm.portalPublicUrl` at the URL that route serves.
+- New render failure: `namespaceOverride` set without a matching
+  `authup.namespaceOverride`. Authup reads its own key, so the previous
+  behavior put this chart's objects in one namespace and the subchart's in
+  another, leaving the shared auth Secret unreachable from Authup's pod and
+  `AUTHUP_URL` pointing at a Service that is not there. Set both, or neither.
+- Removed render failures, nothing to migrate: a release name longer than 45
+  characters, a release name containing `authup`, `authup.nameOverride` and
+  `authup.fullnameOverride` no longer fail the render. The Authup Service name
+  is now derived from Authup's own naming rules rather than assumed, and its
+  port follows `authup.server.service.ports.http` rather than a hardcoded
+  3000.

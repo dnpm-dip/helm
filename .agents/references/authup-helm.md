@@ -96,13 +96,20 @@ changes:
   `authup.server.fullname`, which is `authup.fullname` + `-server`, and
   `authup.fullname` resolves to `<release>-authup` when the chart name
   `authup` is not already contained in the release name - the common case).
-  `dnpm.authup.internalUrl` in `_authup.tpl` hardcodes this pattern with no
-  override: a parent chart cannot query a subchart's rendered resource
-  names, so `validations.yaml`'s Authup Service-name derivation guard fails
-  the render instead for the cases that would break it (a release name too
-  long, one already containing "authup", or
-  `authup.fullnameOverride`/`nameOverride`). Re-verify this if the pinned
-  Authup version bumps.
+  A parent chart cannot query a subchart's rendered resource names, so
+  `_authup.tpl` REPRODUCES `authup.fullname` / `authup.server.fullname`
+  instead (`dnpm.authup.fullname`, `dnpm.authup.server.fullname`): a
+  `fullnameOverride` wins outright, otherwise the release name gets the
+  `-authup` segment unless it already contains the chart name, truncating at
+  63 and then at 52 before the `-server` suffix. The port comes from
+  `authup.server.service.ports.http` (Helm coalesces the subchart's own
+  defaults into `.Values.authup` in the parent, so `dig` sees 3000 without
+  this chart declaring it). Verified by rendering both charts and comparing
+  the Service name against the composed URL for a long release name, a
+  release name containing "authup", `nameOverride`, `fullnameOverride` and a
+  non-default port. Re-verify this if the pinned Authup version bumps: it is
+  a copy of someone else's naming rules, and only a render comparison catches
+  a drift.
 
 ## authup/helm secret-key defaults this chart's `auth.secretKeys` must match
 

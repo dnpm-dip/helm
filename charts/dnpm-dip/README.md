@@ -115,12 +115,40 @@ disagrees with this chart's routes.
 
 Each derived URL has its own override for a site that does not put every
 component behind one path on one hostname: `backend.publicUrl` and
-`portal.publicUrl` / `portal.apiUrl` / `portal.authupUrl`. Every URL value,
-derived or explicit, is asserted to carry a `http://` or `https://` scheme
-at render time, not only once some other template first consumes it.
-Authup's own public URL has no override: it always derives from
+`global.dnpm.portalPublicUrl` / `portal.apiUrl` / `portal.authupUrl`. Every
+URL value, derived or explicit, is asserted to carry a `http://` or
+`https://` scheme at render time, not only once some other template first
+consumes it. Authup's own public URL has no override: it always derives from
 `global.dnpm.*`, matching what this chart pre-wires into the subchart's own
 `authup.server.publicUrl`.
+
+### Putting the portal on its own hostname
+
+The portal's public URL is `global.dnpm.portalPublicUrl`, under `global:` and
+not under `portal:`, and that placement is load-bearing rather than
+stylistic. Authup's trusted origins are pre-wired in this chart's
+`values.yaml` but rendered in the SUBCHART's context, and Helm shares only
+`global` values with a subchart. A portal origin kept outside `global`
+therefore cannot reach `TRUSTED_ORIGINS`, Authup rejects the OAuth2 redirect
+from it, and every login from the portal dead-ends - with no render error,
+and no repair by hand either, because Authup re-asserts the `admin-console`
+client's redirect URI from its trusted origins on every boot.
+
+```yaml
+global:
+  dnpm:
+    hostname: api.example.org          # backend /api and Authup /auth
+    tls: true
+    portalPublicUrl: https://portal.example.org
+portal:
+  ingress:
+    enabled: true
+    hostname: portal.example.org       # must be the host of portalPublicUrl
+```
+
+`TRUSTED_ORIGINS` then carries both origins. Setting only
+`portal.ingress.hostname`, or the removed `portal.publicUrl`, fails the
+render with a message naming the key to set.
 
 Changing `backend.publicUrl` (or `global.dnpm.hostname`) later changes
 `HATEOAS_HOST`: the broker and every peer must be told about the new address,
@@ -180,6 +208,56 @@ context, and nothing else crosses that boundary); authup/helm 0.2.0 and
 0.2.1 shipped a closed (`additionalProperties: false`) `global` values
 schema that rejected the extra `dnpm` key outright, aborting the render on
 every install. 0.2.2 reopened `global`.
+
+The backend's in-cluster Authup URL is derived, not assumed: the Service name
+follows Authup's own `fullname` rules (so a long release name, a release name
+containing `authup`, `authup.nameOverride` and `authup.fullnameOverride` all
+resolve correctly) and the port follows `authup.server.service.ports.http`.
+`namespaceOverride` is the one thing that cannot be derived across the
+boundary - Authup reads its own `authup.namespaceOverride`, so set both or
+neither; a mismatch fails the render rather than splitting one release across
+two namespaces.
+
+### The permission/role model is established once, at backend boot
+
+The api-gateway calls Authup once during startup to set up its permission and
+role model. That call **never retries and never fails the process**: with
+Authup unreachable at that moment the backend logs
+
+```
+StandaloneAuthupClient - Setting up permission/role model
+StandaloneAuthupClient - Error(s) occurred setting up permission/role model
+```
+
+and then keeps serving. The pod stays Ready, `/peer2peer/status` keeps
+answering 200, and every login is authorization-broken until something
+restarts the pod. This is an upstream behavior of the application image, not
+of the chart, and the api-gateway exposes no endpoint whose response differs
+between the two states, so no readiness probe can express it.
+
+What the chart does about it:
+
+- `backend.waitForAuthup` (on by default) holds the backend behind an init
+  container until Authup answers a **database-backed** request
+  (`backend.waitForAuthup.path`, `/realms`) several times in a row. Authup's
+  own `/` liveness endpoint is deliberately not used: with its database
+  stopped, Authup still answers `200` on `/` and `500` on `/realms`.
+- It cannot close the window: init containers do not re-run when the backend
+  container itself restarts, and the api-gateway needs roughly 17 more
+  seconds of JVM boot after the init container passes.
+
+Recognize it with
+
+```bash
+kubectl logs deployment/<release>-dnpm-dip-backend | grep "permission/role model"
+```
+
+and recover with a restart, which is safe at any time because the setup is
+idempotent:
+
+```bash
+kubectl rollout restart deployment/<release>-dnpm-dip-backend
+```
 
 ## GitOps / ArgoCD
 

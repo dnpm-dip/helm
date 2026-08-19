@@ -83,9 +83,23 @@ helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set back
   --set global.dnpm.hostname=d.example.org --set global.dnpm.tls=true \
   --set backend.ingress.enabled=true --set backend.peer2peer.exposure=public --set backend.etl.exposure=public \
   --set authup.server.ingress.enabled=true                                        # TLS on this chart's routes, plaintext /auth
-helm template a-release-name-just-past-the-length-guard-thresh charts/dnpm-dip $BASE \
-  --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid   # derived Authup Service name would be wrong (46-53 char window: Helm itself rejects release names over 53)
+helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --set portal.publicUrl=https://portal.example.org                               # portal.publicUrl moved to global.dnpm.portalPublicUrl
+helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --set global.dnpm.hostname=d.example.org --set authup.server.ingress.enabled=true \
+  --set portal.ingress.enabled=true --set portal.ingress.hostname=other.example.org  # portal route on a host the derived portal URL does not name
+helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --set namespaceOverride=dnpm-prod                                               # namespaceOverride without a matching authup.namespaceOverride
 ```
+
+The Authup Service-name cases (a release name over 45 characters, a release
+name containing "authup", `authup.nameOverride`, `authup.fullnameOverride`)
+are NOT negative tests any more: `_authup.tpl` derives the name from Authup's
+own fullname rules instead of refusing them, and the port from
+`authup.server.service.ports.http`. Verify them positively instead, by
+rendering and comparing STRINGS (not by eye): the Service the subchart emits
+(select it by its `helm.sh/chart: authup-*` label, which `nameOverride`
+cannot change) must equal the host inside `AUTHUP_URL` and `NUXT_AUTHUP_URL`.
 
 Every line fails for the reason named in its own comment - none of them hit
 an unrelated guard or a schema error first, with one deliberate exception:
@@ -142,6 +156,13 @@ this.
 - The install timeout needs to be generous: JVM boot plus catalog loading
   plus a first HGNC fetch happen before the backend's startup probe passes
   (60 x 5s budget, see `architecture.md` rule 3).
-- Ingress-dependent paths (the reverse-proxy route table, the peer2peer/ETL
-  sub-path exposure modes) have no controller on kind and are covered by
-  `make template` instead, per `DESIGN.md` §4.2.
+- Ingress-dependent paths are covered by `ci/ingress-values.yaml` (one shared
+  hostname over TLS, both sub-API guards on their own FQDNs, Authup's `/auth`
+  route) and `ci/ingress-split-values.yaml` (the portal on a hostname of its
+  own, which is the case where a missing trusted origin used to kill every
+  login silently). kind has no ingress controller, so those installs prove
+  the objects render and apply, not that a controller honors them - route
+  ordering and client-certificate scope stay `DESIGN.md` open item 4. Before
+  these files existed, `make template` rendered ONLY `ci/*-values.yaml` and
+  none of them enabled an Ingress, so the chart's URL derivation was
+  exercised by nothing at all.

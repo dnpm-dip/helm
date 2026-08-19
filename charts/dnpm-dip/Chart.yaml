@@ -27,3 +27,13 @@ annotations:
   artifacthub.io/changes: |
     - kind: added
       description: initial chart
+    - kind: fixed
+      description: resolve the broker proxy's /queueserver/ upstream dynamically, so an unresolvable broker no longer crash-loops the whole proxy
+    - kind: fixed
+      description: derive Authup's Service name and port instead of refusing release names and subchart overrides
+    - kind: fixed
+      description: derive Authup's trusted origins from the portal's own hostname (portal.publicUrl moves to global.dnpm.portalPublicUrl)
+    - kind: fixed
+      description: fail the render when namespaceOverride and authup.namespaceOverride disagree
+    - kind: changed
+      description: the backend waits for an Authup that can serve database-backed requests, not merely one that answers its liveness endpoint

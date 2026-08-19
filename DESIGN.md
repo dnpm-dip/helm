@@ -267,14 +267,31 @@ URL:
 `$(VAR)` expansion in `env[].value` is core Kubernetes behavior, so the
 credential never leaves the Secret object.
 
-**In-cluster addressing.** `authup/helm` names its server Service
-`<release>-authup-server` on port 3000 (verified by rendering the chart). A
-helper derives it directly, with no override: `validations.yaml`'s Authup
-Service-name derivation guard instead fails the render for the cases that
-would break the derivation (a release name over 45 characters, one that
-already contains "authup", or `authup.fullnameOverride`/`nameOverride`), so
-the only remedies are a shorter release name or leaving Authup's own naming
-alone.
+**In-cluster addressing.** `dnpm.authup.internalUrl` composes the Authup
+server Service URL, and both halves are DERIVED rather than assumed: the name
+by reproducing `authup.fullname` / `authup.server.fullname` faithfully (a
+`fullnameOverride` wins outright; otherwise the release name gets an
+`-authup` segment unless it already contains the chart name; truncation at 63,
+then at 52 before the `-server` suffix), the port from
+`authup.server.service.ports.http`. An earlier revision hardcoded
+`<release>-authup-server:3000` and had `validations.yaml` REFUSE the four
+configurations that hardcoding got wrong (a release name over 45 characters,
+one already containing "authup", `authup.nameOverride`,
+`authup.fullnameOverride`), telling the operator to rename their release;
+the hardcoded port had no guard at all, so `authup.server.service.ports.http`
+silently rendered `:3000` into `AUTHUP_URL` and `NUXT_AUTHUP_URL`. Every input
+the subchart's own helper reads is in scope in the parent, so refusing bought
+nothing that deriving does not. All four configurations now render a Service
+name matching what the subchart creates, verified by rendering both and
+comparing the strings.
+
+`namespaceOverride` is the one piece of addressing that genuinely cannot
+cross: Authup resolves its namespace from its own `namespaceOverride`, and a
+parent cannot compute a subchart's values at render time. Setting only this
+chart's key used to put its objects in the named namespace and the subchart's
+in the release namespace, which leaves the shared auth Secret unreachable from
+Authup's pod (`CreateContainerConfigError`) and `AUTHUP_URL` resolving to
+nothing. `validations.yaml` now fails on the mismatch, naming both keys.
 
 Cross-chart wiring uses `global.dnpm.*`: the only values a subchart and a
 parent can share, and the same mechanism `flame-hub` uses for its PostgreSQL
@@ -384,7 +401,20 @@ for sites that front them separately.
 
 From the one hostname the chart derives everything: `HATEOAS_HOST`,
 `NUXT_PUBLIC_API_URL`, `NUXT_PUBLIC_AUTHUP_URL`, the Authup `publicUrl` and the
-trusted origin. The portal's SSR-side URLs (`NUXT_API_URL`, `NUXT_AUTHUP_URL`)
+trusted origins. The portal's own public URL is `global.dnpm.portalPublicUrl`,
+and its position under `global` is load-bearing rather than tidy: Authup's
+`server.trustedOrigins` are pre-wired here but rendered in the SUBCHART's
+context, which sees `global` and nothing else. While that URL lived under
+`portal:` a split-hostname install derived `TRUSTED_ORIGINS` from
+`global.dnpm.hostname` alone, so the portal's origin was untrusted, the OAuth2
+redirect rejected and every login dead - silently, and unrepairable by hand
+because Authup re-asserts the `admin-console` client's redirect URI from its
+trusted origins on every boot. The pre-wired list therefore has two entries,
+the shared hostname's origin and the portal URL's origin, the second falling
+back to the first (Authup `uniq`s the list before joining it, so a duplicate
+collapses while an empty element would ship a trailing comma as an origin).
+`portal.ingress.hostname` disagreeing with that URL's host fails the render:
+it is the same dead login in a different spelling. The portal's SSR-side URLs (`NUXT_API_URL`, `NUXT_AUTHUP_URL`)
 default to in-cluster Service URLs, keeping server-side traffic off the
 ingress. Compose does the same.
 
@@ -452,8 +482,17 @@ forward proxy has:
 The template keeps upstream's dynamic-resolution `set $upstream ...` form,
 because the simpler `proxy_pass` variant makes nginx refuse to start when the
 broker is unreachable at boot: an availability trap that is much worse under
-a Kubernetes restart loop than under compose. That form comes with an
-obligation: nginx resolves a variable upstream itself and never falls back to
+a Kubernetes restart loop than under compose. **Every** location uses it,
+including `/queueserver/`. That was measured, not assumed: with the literal
+`proxy_pass https://<broker>/` this location shipped with, the real image
+answers `nginx -t` with `[emerg] host not found in upstream` and exits 1
+whenever the broker host does not resolve, and because both server blocks live
+in one file it takes the connector path, the HGNC mirror and the polling
+intake on :8080 down with it, on exactly the polling sites that need the queue
+location. `/queueserver/` is a regex location with a capture rather than a
+prefix location, because a variable upstream passes `$request_uri` unchanged
+and the prefix strip the literal form's trailing `/` performed has to be
+written out. That form comes with an obligation: nginx resolves a variable upstream itself and never falls back to
 `/etc/resolv.conf`, so a missing `resolver` directive turns every proxied
 request into a 502. `brokerProxy.resolver` therefore defaults to the
 in-cluster DNS Service (`kube-dns.kube-system.svc.cluster.local`) rather than
@@ -632,9 +671,16 @@ gated on `ct list-changed`. The install timeout is generous: JVM boot plus
 catalog loading plus a first HGNC fetch.
 
 Scenario matrix (`ci/*-values.yaml`): default (Authup subchart, built-in
-postgres), broker proxy + polling, peer2peer connector, and a headless
-(portal-less) node. Ingress-dependent paths are covered by `make template`
-rather than by kind, which has no controller.
+postgres), broker proxy + polling, peer2peer connector, a headless
+(portal-less) node, and two ingress scenarios (one shared hostname over TLS
+with both sub-API guards on their own FQDNs, and the portal on a hostname of
+its own). The ingress files exist because `make template` renders ONLY
+`ci/*-values.yaml`: while none of them enabled an Ingress, the chart's
+headline feature - URL derivation - was exercised by nothing at all, in
+neither the render matrix nor kind, and three of the findings that hid behind
+that gap were URL/ingress bugs. kind still has no ingress controller, so the
+install proves the objects render and apply, not that a controller honors
+them; the routing semantics stay a documented open item (item 4).
 
 ### 4.3 Dependency automation
 
@@ -666,7 +712,7 @@ for `file://` dependencies inside one repo and is not needed here.
 
 Items 1 and 2 were carried into implementation and are now CLOSED, verified
 against the pinned Authup version and the running images rather than assumed.
-Items 3 and 4 remain genuinely open.
+Items 3, 4 and 5 remain genuinely open.
 
 1. ~~**`ADDITIONAL_DOMAINS` and `AUTHORIZE_REDIRECT_URL`.**~~ RESOLVED: they
    do not exist in the env surface of the Authup release this chart pins
@@ -696,3 +742,46 @@ Items 3 and 4 remain genuinely open.
    `auth-tls-verify-client: on` guard on a shared hostname makes the entire
    server block demand a client certificate. Until it is answered on a real
    cluster, the chart documents and warns rather than guessing.
+
+5. **The backend's Authup permission/role model is established once, at boot,
+   and the pod stays Ready when it fails.** Measured against
+   `ghcr.io/dnpm-dip/api-gateway:1.3.2` with Authup unreachable at boot and
+   then reachable again:
+
+   ```
+   Listening for HTTP on :9000          <- Ready here
+   StandaloneAuthupClient - Setting up permission/role model
+   ERROR  Error(s) occurred setting up permission/role model
+   [Authup up and serving for the next 8 minutes]
+   grep -c "permission/role model" = 2   (one INFO + one ERROR: ONE attempt, no retry)
+   docker state: running, health=healthy, restarts=0
+   ```
+
+   Peer discovery and the HGNC fetch both log `retrying in 15 s`; this call
+   does not, and it does not fail the process either. The node then serves
+   forever with no permission/role model while `/peer2peer/status` returns
+   200, and every login is authorization-broken.
+
+   **No readiness signal exists to reflect it.** Checked, not assumed: the
+   only endpoints the compiled routers expose are `/peer2peer/status`,
+   `/peer2peer/meta-info`, `/admin/connection-report` and the per-usecase
+   paths; with Authup reachable and unreachable the first two and `/` return
+   identical 200 responses, and `/admin/connection-report` answers 401 in
+   both states (it needs a bearer token, so no kubelet probe can use it).
+   `StandaloneAuthupClient`'s own `setupResult` future is a private field that
+   no other class in the image references. So readiness cannot be made to
+   express this, and the chart does not pretend otherwise.
+
+   What the chart does instead: `backend.waitForAuthup` polls a
+   DATABASE-BACKED Authup endpoint (`/realms`) rather than its liveness `/`,
+   requires several consecutive successes, and bounds each attempt. The
+   difference is measured too: with Authup's PostgreSQL stopped, `GET /`
+   answers `200` (which is what Authup's own chart probes, and therefore what
+   its Service readiness means) while `GET /realms` answers `500`. This
+   narrows the race but cannot close it: init containers do not re-run when
+   the backend container restarts, and there is an unguarded ~17s JVM boot
+   window after the init container passes. `NOTES.txt` and the chart README
+   name the log lines to grep for and the
+   `kubectl rollout restart deployment/<release>-dnpm-dip-backend` that
+   repairs it. Closing this properly needs an upstream change: a retry around
+   the setup call, or an endpoint that reports its result.
