@@ -9,7 +9,7 @@ install matrix, exactly as `authup/helm` does.
 | Layer | Command | What it catches |
 |---|---|---|
 | helm lint + ct lint | `make lint` | schema violations, yamllint, Chart.yaml shape |
-| Render matrix | `make template` | template errors across every `ci/*-values.yaml` (directory does not exist yet - see below) |
+| Render matrix | `make template` | template errors across every `ci/*-values.yaml` |
 | Values coverage | `make lint-values-coverage` | `.Values.*` paths missing from `values.yaml` (strict-schema dead features) |
 | Drift gates (CI) | `make docs` / `make schema` + `git status --porcelain` | uncommitted regenerations of `README.md` / `values.schema.json` |
 | ct install (CI) | kind cluster, one install per `ci/*-values.yaml` | real boot: PVC provisioning, probes, Authup subchart bootstrap |
@@ -20,61 +20,27 @@ install matrix, exactly as `authup/helm` does.
 charts/dnpm-dip`, fetching the Authup subchart) - run it once after cloning
 or whenever `Chart.yaml`'s dependency pin changes.
 
-## Current build status - read before trusting a green `make test`
-
-As of the commit that authored this file, `charts/dnpm-dip/ci/` does not
-exist (plan Task 13, not done), so `make template` and CI's kind `ct
-install` job both fail outright with no scenario files to iterate. Verify
-by hand with explicit `--set` flags instead, as shown below, until that
-scenario matrix is built.
-
-Separately, and much more disruptively: **every render that leaves Authup
-enabled (the default) currently fails outright**, `helm lint` included, with
-`values don't meet the specifications of the schema(s)` /
-`Additional property ... is not allowed` errors under nested `authup.*`
-objects (`authup.server`, `authup.adminConsole`, `authup.auth`, ingress
-sub-keys, and more - the exact list depends on which defaults this chart's
-own `values.yaml` happens to set under `authup:`). Verified directly: even
-the plainest possible render,
-`helm template test charts/dnpm-dip --set site.id=UKT --set site.name=Tuebingen`,
-fails this way with no other flags at all. The root cause is real and is in
-`values.yaml`, not in the generated schema file or in Docker/tooling:
-`# @schema additionalProperties: true` on the top-level `authup:` key does
-NOT propagate to the nested objects `dadav/helm-schema` infers from this
-chart's own partial `authup:` defaults, so every key `authup/helm` itself
-defines but this chart's `values.yaml` does not explicitly set under
-`authup.server`/`authup.adminConsole`/etc. becomes a schema violation the
-moment Authup's full default values get merged in. See
-`architecture.md`'s "Values conventions" and
-`.agents/references/authup-helm.md`'s "Known gap" section for the fix
-shape (repeating the annotation at each nested level). **The one reliable
-way to get a render past this today is `--set authup.enabled=false`**,
-since a disabled subchart's values are not validated against its own
-schema. Do not assume this gap has been fixed without checking `git log`
-for a commit that adds `# @schema additionalProperties: true` under
-`authup.server` (and friends) followed by a `make schema` regeneration -
-until then, read every `helm lint` / `make lint` / `make test` failure that
-mentions `authup.` as this known issue first, before suspecting a
-regression in whatever you actually changed.
-
 ## Rendering permutations by hand
 
 ```bash
 BASE="--set site.id=UKT --set site.name=Tuebingen"     # required on every render
 
-helm template test charts/dnpm-dip $BASE                                   # defaults (Authup subchart, built-in postgres)
-helm template test charts/dnpm-dip $BASE --set global.dnpm.hostname=dnpm.example.org --set global.dnpm.tls=true
+helm template test charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid   # defaults (Authup subchart, built-in postgres)
+helm template test charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --set global.dnpm.hostname=dnpm.example.org --set global.dnpm.tls=true
 helm template test charts/dnpm-dip $BASE --set backend.connector.type=peer2peer \
   --set 'backend.connector.peers[0].id=OTHER' --set 'backend.connector.peers[0].name=Other' \
   --set 'backend.connector.peers[0].baseUrl=https://other.example.org'
 ```
 
-Every command above CURRENTLY fails at schema validation before it renders
-anything, because none of them set `authup.enabled=false` - see "Current
-build status" above. They are still the right shape of check to run once
-the schema gap is closed; until then, add `--set authup.enabled=false` to
-each while working on anything that does not itself touch Authup wiring, or
-expect (and look past) the schema error when working on something that does.
+`backend.connector.type` defaults to `broker` and `brokerProxy.enabled`
+defaults to `true`, which needs a client certificate
+(`brokerProxy.tls.existingSecret` or `clientCert`/`clientKey`/`caChain`);
+the first two commands above set `brokerProxy.enabled=false` with an
+explicit `backend.connector.broker.baseUrl` to skip that requirement for a
+quick render (see `charts/dnpm-dip/ci/default-values.yaml` for the same
+pattern). The third command switches to `connector.type=peer2peer`, which
+does not need the broker proxy at all.
 
 Zsh does not word-split an unquoted `$BASE` the way bash does - use a zsh
 array (`BASE=(--set site.id=UKT --set site.name=Tuebingen)` /
@@ -98,8 +64,10 @@ BASE="--set site.id=UKT --set site.name=Tuebingen"
 helm template t charts/dnpm-dip                                              # missing site.id/site.name
 helm template t charts/dnpm-dip --set site.id=UK:T --set site.name=Tuebingen  # colon in site.id
 helm template t charts/dnpm-dip $BASE --set backend.publicUrl=auth.example.com   # scheme-less URL
-helm template t charts/dnpm-dip $BASE --set backend.replicaCount=2               # single-replica invariant
-helm template t charts/dnpm-dip $BASE --set backend.persistence.enabled=false    # ephemeral data without opt-in
+helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --set backend.replicaCount=2                                                  # single-replica invariant
+helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --set backend.persistence.enabled=false                                       # ephemeral data without opt-in
 helm template t charts/dnpm-dip $BASE --set authup.enabled=false                 # no IdP (needs externalAuthup.url)
 helm template t charts/dnpm-dip $BASE --set authup.enabled=false --set externalAuthup.url=https://idp.example.org
 helm template t charts/dnpm-dip $BASE --set auth.existingSecret=x --set authup.auth.existingSecret=y   # mismatched shared Secret name
@@ -107,27 +75,21 @@ helm template t charts/dnpm-dip $BASE --set backend.connector.type=peer2peer    
 helm template t charts/dnpm-dip $BASE --set backend.config.LOCAL_SITE=HACKED     # backend.config collision with a first-class env
 ```
 
-Only the two lines that already set `authup.enabled=false` currently fail
-for the reason their comment says; every other line in this battery
-currently fails first at the schema wall described in "Current build
-status" above (an `Additional property ... is not allowed` under some
-`authup.*` path), before `validations.yaml` ever gets a chance to run its
-own guard. That schema failure is not a false negative for the guard under
-test - the command still correctly fails - but it is not proof the guard
-itself works either. Until the schema gap is closed, add
-`--set authup.enabled=false` to every line above that isn't already
-exercising Authup-specific behavior to get a clean read on the guard it's
-actually meant to check; do not add a positive `--set authup.enabled=true`
-to any of them, since that reintroduces the exact same schema conflict
-(see `architecture.md` rule 9).
+Each line fails for the reason named in its own comment - none of them hit
+an unrelated guard or a schema error first (the scheme-less-URL and
+config-collision lines fail inside `portal/deployment.yaml` and
+`backend/deployment.yaml` respectively, not `validations.yaml` itself;
+every other line fails inside `validations.yaml`). Do
+not add a positive `--set authup.enabled=true` to any of them: it is
+redundant (omitting the key already means "enabled", see
+`architecture.md` rule 9) and, on an older `authup/helm` pin than the one
+this chart requires, would reintroduce the schema conflict rule 9
+describes.
 
 The generated `values.schema.json` must keep catching typos
 (`--set backend.replicaCountt=3` fails) while free-form maps stay open
-(`--set backend.config.X=y`, `--set backend.resources.limits.cpu=1`
-succeed) - but see "Current build status" above: verifying anything under
-`authup.*` against the generated schema currently fails for an unrelated,
-already-known reason, so don't read a failure there as a regression in
-whatever you're actually testing without first ruling that out.
+(`--set backend.config.X=y`, `--set backend.resources.limits.cpu=1`,
+`--set authup.server.replicaCount=1` all succeed).
 
 ## The credential path needs its own verification, not just a render
 
@@ -151,7 +113,7 @@ the same render and grep every other object for it; a one-off Python
 snippet using `yaml.safe_load_all` + `base64.b64decode` is fast enough for
 this.
 
-## kind install specifics (once `ci/` exists)
+## kind install specifics
 
 - Scenario matrix = `charts/dnpm-dip/ci/*-values.yaml`; each file must make
   the chart actually installable on kind (small resources, explicit

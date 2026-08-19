@@ -64,7 +64,8 @@
   @schema` block first, then the `# --` helm-docs line, directly above the
   key. The `# @schema additionalProperties: true` annotation does not
   propagate to nested objects - see `architecture.md`'s "Values
-  conventions" for the currently-open gap this causes under `authup:`.
+  conventions" for why the `authup:` block repeats it at every nested
+  level Authup's own values need open.
 
 ## Writing style
 

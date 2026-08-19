@@ -25,32 +25,36 @@ dnpm-dip/helm
     ├── Chart.lock + charts/authup-*.tgz   # vendored Authup subchart (fetched by `make deps`, gitignored .tgz)
     ├── values.yaml                # single source: "# --" helm-docs comments + "# @schema" blocks
     ├── values.schema.json         # GENERATED (dadav/helm-schema)
-    ├── README.md                  # GENERATED (helm-docs); no README.md.gotmpl yet, so this is helm-docs' bare default output
-    ├── ci/                        # ct install scenario matrix - NOT BUILT YET (plan Task 13)
+    ├── README.md                  # GENERATED (helm-docs) from README.md.gotmpl + values.yaml comments
+    ├── README.md.gotmpl           # helm-docs template: install one-liners, URL derivation, sub-API table, GitOps caveat
+    ├── BREAKING.md                # value-migration ledger for the 0.x line
+    ├── ci/                        # ct install scenario matrix, one install per *-values.yaml file
+    │   ├── default-values.yaml, broker-values.yaml, peer2peer-values.yaml,
+    │   │   headless-values.yaml, external-authup-values.yaml
+    │   └── manifests/             # fixtures pre-applied before ct install
     └── templates/
         ├── _helpers.tpl           # names, labels, images, tplvalues, affinity, securityContext, storage class
         ├── _secrets.tpl           # lookup-or-generate raw secret values + the shared auth Secret's name
         ├── _urls.tpl              # publicUrl/apiUrl/portalUrl/authup-url derivation + scheme asserts
         ├── _authup.tpl            # Authup subchart wiring: enabled?, in-cluster URL, client id/secret lookup
         ├── _backend-env.tpl       # backend configEnv map, secretEnv list, config/data volumes + volumeMounts
+        ├── _portal-env.tpl        # portal configEnv map: browser-facing vs. SSR API/Authup URL split
+        ├── _broker-proxy.tpl      # broker proxy nginx config helpers
+        ├── _ingress.tpl           # shared Ingress + HTTPRoute renderers (backend and portal call them)
         ├── validations.yaml       # render-nothing fail-fast guards (cross-field rules)
         ├── secret.yaml            # chart-owned shared auth Secret (Authup admin password, system client secret, Play application secret)
         ├── serviceaccount.yaml    # one SA shared by every workload
         ├── extra-list.yaml        # extraDeploy passthrough
-        ├── NOTES.txt              # NOT BUILT YET (plan Task 13)
-        └── backend/               # api-gateway: deployment, service, pvc, pdb, networkpolicy,
-                                    # configmap-config (config.xml/production.conf/logback.xml, + dnpm.xmlEscape),
-                                    # configmap-env
-        # portal/, broker-proxy/, polling/ template directories: NOT BUILT YET (plan Tasks 9-12)
+        ├── NOTES.txt              # computed URLs, credential retrieval, sub-API exposure summary
+        ├── backend/               # api-gateway: deployment, service, pvc, pdb, networkpolicy, ingress,
+        │                          # ingress-peer2peer, ingress-etl, httproute,
+        │                          # configmap-config (config.xml/production.conf/logback.xml, + dnpm.xmlEscape),
+        │                          # configmap-env
+        ├── portal/                # clinician UI: deployment, service, hpa, pdb, networkpolicy, ingress,
+        │                          # httproute, configmap-env
+        ├── broker-proxy/          # outbound mTLS forward proxy: deployment, service, pdb, configmap, secret
+        └── polling/               # HttpPollingModule: deployment, configmap
 ```
-
-This chart is mid-construction: Tasks 1-8 of `.agents/plans/001-initial-chart.md`
-are done (skeleton, URL derivation, the shared auth Secret, the Authup
-subchart wiring, backend config files, backend environment, backend
-workload). Tasks 9-15 (portal, routing, broker forward proxy, polling
-module, NOTES/ci matrix/agent docs, first push) are not. See the Plans
-section of `AGENTS.md` before assuming any of the "not built yet" markers
-above are stale - update them as each task lands.
 
 ## One chart, one node
 
@@ -71,13 +75,14 @@ Each workload gets its own `templates/<component>/` directory with a
 near-duplicate Deployment/Service/PDB/NetworkPolicy skeleton, mirroring
 `authup/helm`'s `server/` / `admin-console/` split. This duplication is
 deliberate: the DRY role-loop is a known dead end (authentik built it and
-reverted it, their PR #163). A future portal/broker-proxy/polling addition
-follows the same skeleton `backend/` already establishes, not a shared loop.
+reverted it, their PR #163). `portal/`, `broker-proxy/` and `polling/`
+follow the same skeleton `backend/` establishes, not a shared loop; a
+future workload addition does the same.
 
 Only the backend is stateful (`/dnpm_data` on a ReadWriteOnce
 PersistentVolumeClaim, `strategy: Recreate` hardcoded in `deployment.yaml`,
 `backend.replicaCount` hard-capped at 1 by `validations.yaml`). Every other
-workload is expected to scale freely once built.
+workload scales freely.
 
 ## Built-in backing services
 

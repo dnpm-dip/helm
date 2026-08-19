@@ -37,12 +37,6 @@ helm template test charts/dnpm-dip --set site.id=UKT --set site.name=Tuebingen  
 - `site.id` and `site.name` are required on every render (`validations.yaml`
   fails fast otherwise) - they compose `LOCAL_SITE`, the value the DNPM
   broker uses to identify this node.
-- **A default render currently fails**, and not because of a bug you just
-  introduced: every render that leaves Authup enabled (the default) hits a
-  known, currently-open schema gap. Read `.agents/testing.md`'s "Current
-  build status" section before debugging any `helm lint` / `helm template`
-  failure that mentions `authup.*` - `--set authup.enabled=false` is the
-  reliable workaround until it's fixed.
 - `charts/dnpm-dip/README.md` and `values.schema.json` are GENERATED. Never
   edit them directly; edit `values.yaml` comments (or `README.md.gotmpl`,
   once it exists) and run `make docs schema`. CI fails on drift
@@ -50,9 +44,9 @@ helm template test charts/dnpm-dip --set site.id=UKT --set site.name=Tuebingen  
 
 ## Detailed Guides
 
-- **[Structure](.agents/structure.md)** - repo layout, template organization, helper files, current build status
+- **[Structure](.agents/structure.md)** - repo layout, template organization, helper files
 - **[Architecture](.agents/architecture.md)** - chart design invariants and load-bearing rules
-- **[Testing](.agents/testing.md)** - verification layers, negative-test battery, ci values matrix, the known schema gap
+- **[Testing](.agents/testing.md)** - verification layers, negative-test battery, ci values matrix
 - **[Conventions](.agents/conventions.md)** - commits, releases, generated files, references
 
 ## Plans

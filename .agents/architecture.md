@@ -171,12 +171,15 @@ its "why" - read DESIGN.md before changing any of these.
   else, which is what turns value typos into install-time errors. This
   annotation does NOT propagate recursively: annotating the top-level
   `authup:` key open does not open `authup.server` or
-  `authup.server.ingress` underneath it, which is a currently-open gap (see
-  `.agents/references/authup-helm.md`'s "Known gap" section) - when adding
-  a new map value users extend, or when nesting deeper under an already-open
-  block, add the annotation at EVERY level that needs it, and regenerate
-  the schema to confirm the specific `--set` you expect to work still
-  parses.
+  `authup.server.ingress` underneath it, so `values.yaml` repeats the
+  annotation at every nested level Authup's own values need open
+  (`authup.adminConsole`, `authup.auth`, `authup.server`,
+  `authup.server.ingress`, `authup.server.ingress.annotations` today) - a
+  permanent property of how `dadav/helm-schema` infers nested objects from
+  a subchart's merged defaults, not a one-time fix. When adding a new map
+  value users extend, or when nesting deeper under an already-open block,
+  add the annotation at EVERY level that needs it, and regenerate the
+  schema to confirm the specific `--set` you expect to work still parses.
 - Cross-field rules the JSON schema cannot express live in
   `templates/validations.yaml` (render-nothing fail-fast guards), grouped
   by topic with a `{{/* -- Heading -- */}}` comment. When a value moves,
