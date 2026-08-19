@@ -160,7 +160,10 @@ component; `commonLabels`/`podLabels` never leak into a selector.
 | `HTTP_PORT`, `CONFIG_DIR`, `DATA_DIR`, `PID_FILE` | — | fixed by the chart |
 
 plus env read by the application itself: `HGNC_GENESET_URL`, `TZ`,
-`ACTIVE_FEDERATED_QUERY_USE_CASES`.
+`ACTIVE_FEDERATED_QUERY_USE_CASES`. Extra env set through `backend.config`
+fails the render if a key collides with one of the first-class names above
+(including the secret-backed `AUTHUP_URL` / `APPLICATION_SECRET`), so a
+misconfiguration can never silently shadow a derived value.
 
 Three files must exist under `/dnpm_config`, because the entrypoint passes
 their paths unconditionally:
