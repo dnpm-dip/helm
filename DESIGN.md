@@ -339,9 +339,31 @@ which is where compose and `flame-hub` agree:
 | `nginx.ingress.kubernetes.io/proxy-buffer-size` | `16k` (`256k` on `/auth`) | large auth tokens; `flame-hub` learned this the hard way |
 | `nginx.ingress.kubernetes.io/proxy-read-timeout` / `-send-timeout` | `300` | long federated queries and uploads |
 
+TLS follows the one hostname too: `backend.ingress.tls` and
+`portal.ingress.tls` default to `null`, which resolves to `global.dnpm.tls` in
+the shared Ingress renderer, so the boolean that decides the scheme of every
+derived URL also decides whether the routes carry a `tls:` block. An explicit
+`true`/`false` pins one route (TLS terminated in front of the controller is
+the case for `false`). Authup's `server.ingress.tls` is the exception: its
+schema types the value strictly as a boolean and its chart never
+`tpl`-renders it, so the parent can only pre-wire a literal, and
+`validations.yaml` fails the render when this chart's routes serve TLS and
+Authup's does not (an `https://.../auth/` URL behind a plaintext route is a
+dead login).
+
 Gateway API `HTTPRoute` is supported in parallel and expresses the rewrite
 natively (`URLRewrite` / `ReplacePrefixMatch`), so it needs no
-controller-specific annotations at all.
+controller-specific annotations at all. Match and rewrite are VALUES
+(`backend.route.matches` / `.filters`, and the portal's counterparts), not
+derivations: the backend's defaults carry a `PathPrefix: /api` match plus a
+`ReplacePrefixMatch: /` rewrite, mirroring the Ingress path exactly. That is
+load-bearing rather than cosmetic. A rule without `matches` is the Gateway
+API's `PathPrefix "/"` catch-all, and a route's hostname is derived from the
+public URL's ORIGIN with the path dropped: with an empty match list the
+backend and the portal both claim every request on the shared hostname and
+the backend never sees the `/api` strip. `validations.yaml` carries
+authup/helm's catch-all guard for both routes, for the case where an operator
+empties `matches` while the public URL still carries a path.
 
 Single-host with an `/api` prefix is not a style choice: `HATEOAS_HOST` is
 `<BASE_URL>/api`, and that URL is what a site registers with the broker and
@@ -376,10 +398,29 @@ client-certificate annotations (`auth-tls-secret`, `auth-tls-verify-client: on`)
 overridable per controller; `basicAuth` uses `auth-type: basic` + `auth-secret`;
 `public` is an explicit, loudly-noted opt-out for sites reached only through
 the polling module or Samply Beam. Missing secret for the selected mode is a
-render failure. The ordering of the more specific route over `/api` is
-controller behavior (ingress-nginx sorts locations longest-first), so the
-chart documents it, covers both variants in the render matrix, and offers the
-separate-hostname shape for sites that want the guarantee structurally.
+render failure. Each guard is a separate Ingress object and therefore inherits
+none of the `/api` route's annotations, so the body/buffer sizes and the proxy
+timeouts are carried over onto it explicitly (`pick`ed from
+`backend.ingress.annotations`, so retuning the main route retunes the guards):
+without that, an ETL upload through the guard would fall back to
+ingress-nginx's 60s timeout while the same upload on `/api` gets 300s.
+
+**A separate hostname is the production shape for `mtls`, and for a second
+reason beyond ordering.** The ordering of the more specific route over `/api`
+is controller behavior (ingress-nginx sorts locations longest-first), which
+the chart documents and covers in the render matrix. The stronger reason is
+scope: with ingress-nginx the `auth-tls-*` annotations are compiled into the
+SERVER block of the hostname they appear on, not into the single location, so
+a guard on the shared hostname can make the whole host demand a client
+certificate — the portal included. The compose deployment works around
+exactly this with a server-level `ssl_verify_client optional` plus a
+per-location `403`, which an Ingress object cannot express. Confirming the
+behavior needs a live controller (open item 4), so the chart does not guess:
+it documents the risk in the values comments and the chart README, warns in
+`NOTES.txt` whenever `exposure: mtls` runs without a separate hostname, and
+uses separate hostnames in its own README example. A cosmetic third effect of
+one shared hostname: every guard claims its own `<name>-tls` secret, so a
+single hostname can trigger three or four cert-manager orders.
 
 ### 3.8 Broker forward proxy
 
@@ -399,7 +440,12 @@ forward proxy has:
 The template keeps upstream's dynamic-resolution `set $upstream ...` form,
 because the simpler `proxy_pass` variant makes nginx refuse to start when the
 broker is unreachable at boot — an availability trap that is much worse under
-a Kubernetes restart loop than under compose.
+a Kubernetes restart loop than under compose. That form comes with an
+obligation: nginx resolves a variable upstream itself and never falls back to
+`/etc/resolv.conf`, so a missing `resolver` directive turns every proxied
+request into a 502. `brokerProxy.resolver` therefore defaults to the
+in-cluster DNS Service (`kube-dns.kube-system.svc.cluster.local`) rather than
+to `""`; `""` stays available for an upstream reached by literal IP.
 
 ### 3.9 Polling module
 
@@ -426,10 +472,36 @@ mechanism.
 
 ### 3.11 Security posture
 
-`podSecurityContext` / `containerSecurityContext` blocks per workload with
-`runAsNonRoot`, dropped capabilities and a read-only root filesystem where the
-image tolerates it (verified in the kind matrix; the api-gateway needs a
-writable `/dnpm_data` and a tmp dir). NetworkPolicies per component, opt-in:
+`podSecurityContext` / `containerSecurityContext` blocks per workload, with
+the hardening these images actually accept: `allowPrivilegeEscalation: false`,
+all capabilities dropped, the `RuntimeDefault` seccomp profile.
+
+**`runAsNonRoot` is false, deliberately, on every workload.** All four images
+this chart runs are root images, verified by running them rather than by
+reading them:
+
+```
+docker run --rm --entrypoint id <image>
+ghcr.io/dnpm-dip/api-gateway:1.3.2          uid=0(root)
+ghcr.io/dnpm-dip/portal:1.35.0              uid=0(root)
+ghcr.io/dnpm-dip/http-polling-module:1.2.0  uid=0(root)
+nginx:1.31-alpine                           uid=0(root)
+```
+
+`runAsNonRoot: true` without a `runAsUser` is not a hardening on such an
+image, it is a deployment that never starts: the kubelet rejects the pod with
+"container has runAsNonRoot and image will run as root". The chart therefore
+emits `runAsUser: 0` / `runAsNonRoot: false`, matching `authup/helm`'s posture
+for the same class of image. The nginx forward proxy is not an exception
+either, although its image ships an `nginx` user: started as uid 101 with this
+chart's own rendered config it exits immediately with
+`mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)` (also
+verified by running it), so pinning 101 would have been the same
+never-starts-in-any-scenario bug with a more plausible-looking value. An
+operator who wants a non-root deployment supplies an image built for it and
+sets both keys. `readOnlyRootFilesystem` stays false pending open item 3.
+
+NetworkPolicies per component, opt-in:
 portal → backend + Authup, backend → database/Authup/broker proxy, ingress →
 portal/backend. ServiceAccount shared by the workloads, token automount off by
 default.
@@ -444,7 +516,10 @@ helpers), `topologySpreadConstraints`, `priorityClassName`, `podLabels`,
 `lifecycleHooks`, `command`/`args`, `terminationGracePeriodSeconds`, `pdb`,
 `hpa` (portal only), `diagnosticMode`. Repo-wide: `global`, `nameOverride`,
 `fullnameOverride`, `namespaceOverride`, `commonLabels`, `commonAnnotations`,
-`extraDeploy`, `useHelmHooks`.
+`extraDeploy`. No `useHelmHooks`: `authup/helm` needs it to govern its
+pre-upgrade migration Job, and this chart renders no hook of any kind (the
+api-gateway migrates its own data on boot), so the value would be a knob over
+nothing.
 
 Checksum annotations roll the pods when their env, config files or referenced
 Secrets change, each guarded by the condition its source renders under;
@@ -550,27 +625,39 @@ for `file://` dependencies inside one repo and is not needed here.
 | A "no database" or sqlite mode | Authup requires a database; the DIP backend requires its volume |
 | helm-unittest, chart signing, policy gates on day one | none of the cohort ships them; the render matrix plus kind install is the safety net |
 | Chart version == appVersion | strands chart fixes between application releases |
+| A `Chart.yaml` `icon:` | `helm lint` reports the omission at `[INFO]` level and does not fail on it. DNPM:DIP publishes no logo asset with a stated license, and inventing branding for someone else's project, or vendoring an unlicensed favicon out of the portal image, is worse than an artifacthub default icon. Add the line the day upstream ships a licensed asset |
 
 ## 6. Open items
 
-Carried into implementation, each to be verified against the images rather
-than assumed:
+Items 1 and 2 were carried into implementation and are now CLOSED, verified
+against the pinned Authup version and the running images rather than assumed.
+Items 3 and 4 remain genuinely open.
 
-1. **`ADDITIONAL_DOMAINS` and `AUTHORIZE_REDIRECT_URL`.** compose passes both
-   to Authup (the first added in `429a1c9`); neither is a first-class value in
-   `authup/helm`, whose model is `PUBLIC_URL` + `TRUSTED_ORIGINS`. Verify
-   against the Authup version the dependency pins and, if they are still read,
-   route them through the subchart's `server.config` escape hatch.
-2. **The portal's OAuth2 client.** `NUXT_PUBLIC_AUTHUP_CLIENT_ID` defaults to
-   `admin-console` in realm `master`, which compose relies on Authup seeding
-   even though the admin console itself is not deployed. Confirm the seeding
-   is unconditional. If it is not, the fallback is already proven: `flame-hub`
-   provisions its permission taxonomy, roles and clients declaratively through
-   a ConfigMap mounted at Authup's `FileProvisioningSource` directory
-   (`authup.server.provisioning.existingConfigMap`), and this chart would
-   provision the portal's client the same way.
+1. ~~**`ADDITIONAL_DOMAINS` and `AUTHORIZE_REDIRECT_URL`.**~~ RESOLVED: they
+   do not exist in the env surface of the Authup release this chart pins
+   (beta.62). Authup's model is `PUBLIC_URL` + `TRUSTED_ORIGINS`, both wired
+   by this chart and verified in a render: `authup.server.publicUrl` and
+   `authup.server.trustedOrigins` are pre-wired from `global.dnpm.*` in
+   `values.yaml`. Nothing needs routing through `server.config`.
+2. ~~**The portal's OAuth2 client.**~~ RESOLVED: `admin-console` is a built-in
+   per-realm client in Authup, seeded with the realm itself and independent of
+   whether the admin-console UI is deployed. `adminConsole.enabled=false`
+   (this chart's default, since the DNPM portal is the console) does not
+   remove it, so `portal.authupClientId: admin-console` in realm `master`
+   works as compose relies on it. The `FileProvisioningSource` fallback
+   (`authup.server.provisioning.existingConfigMap`, as `flame-hub` uses it)
+   stays available for a site that wants its own client instead.
 3. **Read-only root filesystem** per image, to be settled in the kind matrix
-   rather than claimed here.
+   rather than claimed here. Partly answered already: all four images run as
+   root (`docker run --rm --entrypoint id <image>`, see §3.11), which is why
+   `runAsNonRoot` is false everywhere; what remains open is whether each image
+   tolerates `readOnlyRootFilesystem: true` given a writable `/dnpm_data`, a
+   tmp dir, and — for nginx — a writable `/var/cache/nginx` and `/var/run`,
+   which are exactly the paths that made uid 101 fail.
 4. **ingress-nginx route ordering** for the peer2peer/ETL sub-path guards, to
    be confirmed on a real controller; the separate-hostname shape is the
-   structural fallback if ordering proves unreliable.
+   structural fallback if ordering proves unreliable. The same live-controller
+   check settles the second, sharper question §3.7 raises: whether an
+   `auth-tls-verify-client: on` guard on a shared hostname makes the entire
+   server block demand a client certificate. Until it is answered on a real
+   cluster, the chart documents and warns rather than guessing.

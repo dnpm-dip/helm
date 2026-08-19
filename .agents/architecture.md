@@ -124,8 +124,10 @@ its "why" - read DESIGN.md before changing any of these.
     its own `{{- if }}` guards, and Helm always evaluates `NOTES.txt` as part
     of a full chart render even when its output is not shown (`helm template
     --show-only <unrelated file>` still evaluates it); `backend/configmap-env.yaml`
-    evaluates `dnpm.apiUrl` unconditionally via `HATEOAS_HOST` (the backend is
-    never optional); and `portal/configmap-env.yaml` plus
+    evaluates `dnpm.apiUrl` unconditionally (the backend is never optional),
+    into an `$apiUrl` variable ABOVE the `{{- if }}` that decides whether
+    `HATEOAS_HOST` is emitted at all - the emission is conditional, the
+    evaluation deliberately is not; and `portal/configmap-env.yaml` plus
     `portal/deployment.yaml`'s `checksum/env` annotation both evaluate
     `dnpm.apiUrl` and `dnpm.authup.publicUrl` whenever `portal.enabled` (the
     default). **This is fragile, not load-bearing: if a future change makes
@@ -174,6 +176,50 @@ its "why" - read DESIGN.md before changing any of these.
     classifies `diagnosticMode` under this chart's per-workload chrome; a
     future portal/broker-proxy/polling addition gets its own
     `<component>.diagnosticMode`, not a shared toggle.
+17. **Every image this chart runs is a root image, so `runAsNonRoot` is
+    false everywhere.** `docker run --rm --entrypoint id <image>` prints
+    `uid=0` for `api-gateway:1.3.2`, `portal:1.35.0`,
+    `http-polling-module:1.2.0` AND `nginx:1.31-alpine`. `runAsNonRoot: true`
+    without a `runAsUser` does not harden such a workload, it stops it from
+    ever starting ("container has runAsNonRoot and image will run as root"),
+    and pinning the nginx image to its own uid 101 fails just as hard
+    (`mkdir() "/var/cache/nginx/client_temp" failed`). The defaults are
+    therefore `runAsUser: 0` / `runAsNonRoot: false` plus the hardening that
+    does work (`allowPrivilegeEscalation: false`, all capabilities dropped,
+    `RuntimeDefault` seccomp), matching `authup/helm`'s posture for the same
+    class of image. Do not "fix" this by reading a Dockerfile: verify by
+    running the image, and only change the default alongside an image that
+    is actually non-root. `DESIGN.md` §3.11 carries the full evidence.
+18. **The Gateway API rule's `matches` and `filters` are values, and the
+    backend's defaults are load-bearing.** `backend.route.matches`
+    (`PathPrefix: /api`) and `backend.route.filters` (`ReplacePrefixMatch:
+    /`) express, on the Gateway API path, exactly what the Ingress `path` +
+    `rewrite-target` express on the ingress-nginx path. An empty `matches`
+    is the Gateway API's `PathPrefix "/"` catch-all and the route hostname
+    comes from the public URL's ORIGIN (path dropped), so emptying it makes
+    the backend and the portal fight over every request on the shared
+    hostname AND drops the `/api` strip. `validations.yaml` carries
+    authup/helm's catch-all guard for both routes. Never re-derive the
+    rewrite inside `dnpm.httproute`: the values are the contract, and a
+    helper reading a field no value declares is invisible to the
+    values-coverage audit (that is precisely how this shipped broken).
+19. **Ingress TLS follows `global.dnpm.tls` unless pinned.**
+    `backend.ingress.tls` / `portal.ingress.tls` default to `null`, and
+    `dnpm.ingress` resolves `null` to `global.dnpm.tls` - the same boolean
+    that decides the scheme of every derived URL. `true`/`false` pins one
+    route. Authup's `server.ingress.tls` cannot participate (its schema
+    types it as a boolean and its chart never `tpl`-renders it, so a
+    template string is rejected at schema-validation time); it is pre-wired
+    as a literal and `validations.yaml` fails the render on a mismatch with
+    this chart's own routes.
+20. **A derived URL that resolves to nothing is OMITTED, never emitted
+    empty.** `HATEOAS_HOST` (`_backend-env.tpl`) and the portal's
+    `NUXT_PUBLIC_API_URL` / `NUXT_PUBLIC_AUTHUP_URL` (`_portal-env.tpl`) are
+    only emitted when their URL derives. An empty `NUXT_PUBLIC_*` renders as
+    a bare `/`, which the browser resolves against the portal's own origin:
+    every API and login call would silently hit the portal instead of
+    failing visibly. The derivation itself still runs unconditionally, above
+    the guard, so rule 10's scheme assertion keeps firing.
 
 ## Values conventions
 
@@ -212,3 +258,13 @@ its "why" - read DESIGN.md before changing any of these.
   `index .Values.authup "enabled"` instead, both to dodge the schema
   conflict in rule 9 above and to avoid a values-coverage false positive
   for a key `values.yaml` intentionally never defaults.
+- **The audit's other blind spot: values read through a VARIABLE.** A shared
+  helper that takes a values subtree as an argument and reads fields off it
+  (`$route.matches`, `$ing.tls` in `_ingress.tpl`) spells no dotted chain,
+  so the audit sees only the caller's `.Values.backend.route` and stops
+  there. That is how `_ingress.tpl` read `$route.matches`/`$route.filters`
+  for several commits while `values.yaml` declared neither: the strict
+  schema rejected every `--set` for them and the backend's HTTPRoute
+  silently stayed a catch-all. When adding a field read to such a helper,
+  check by hand that every caller's values block declares it, and prove it
+  with the `--set` you expect an operator to use.

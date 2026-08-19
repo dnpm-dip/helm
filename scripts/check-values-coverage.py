@@ -8,7 +8,18 @@ A reference resolves when every dot segment walks through the parsed values
 tree; a path that lands in a free-form map (an empty {} or any non-mapping
 leaf) is considered covered by that map.
 
-What this does NOT catch: the opposite direction. A key declared in
+What this does NOT catch, part one: a value read through a VARIABLE rather
+than a literal dotted chain. The regex below only matches ".Values.foo.bar"
+spelled out in the template text, so a shared helper that takes a values
+subtree as an argument and reads "$route.matches" or "$ing.tls" off it is
+invisible here - the audit sees the caller's ".Values.backend.route" and
+stops there. That blind spot let _ingress.tpl read `$route.matches` and
+`$route.filters` for several commits while values.yaml declared neither, so
+the strict schema rejected every attempt to set them and the backend's
+HTTPRoute silently defaulted to a catch-all. When a helper destructures a
+values subtree, check by hand that every field it reads is declared.
+
+What this does NOT catch, part two: the opposite direction. A key declared in
 values.yaml but never read by any template (no literal ".Values.foo.bar"
 chain naming it anywhere under templates/**/*) is invisible to this audit -
 it only walks from templates to values.yaml, never the reverse. Such a dead
