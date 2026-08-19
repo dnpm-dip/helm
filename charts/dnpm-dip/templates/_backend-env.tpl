@@ -30,7 +30,31 @@ TZ: {{ .Values.backend.timezone | quote }}
 ACTIVE_FEDERATED_QUERY_USE_CASES: {{ join "," .Values.backend.federatedQueryUseCases | quote }}
 {{- end }}
 HGNC_GENESET_URL: {{ include "dnpm.backend.hgncUrl" . | quote }}
+{{- /* Every first-class env name emitted above (plus AUTHUP_URL and
+       APPLICATION_SECRET, which dnpm.backend.secretEnv below renders as
+       secret-backed entries) must have a matching guidance string here. Keep
+       this dict adjacent to the emissions it guards: a future env var added
+       above without a matching entry here would let backend.config silently
+       shadow it (a duplicate map key, last-key-wins) instead of failing the
+       render, which is exactly the broker-mismatch / dead-login class of
+       misconfiguration this chart fails loudly on elsewhere. */}}
+{{- $reservedGuidance := dict
+  "LOCAL_SITE" "set site.id and site.name instead"
+  "HTTP_PORT" "the container port is fixed by the chart and is not configurable"
+  "CONNECTOR_TYPE" "set backend.connector.type instead"
+  "HATEOAS_HOST" "set backend.publicUrl (or global.dnpm.hostname / global.dnpm.tls) instead"
+  "RD_RANDOM_DATA" "set backend.randomData.rd instead"
+  "MTB_RANDOM_DATA" "set backend.randomData.mtb instead"
+  "TZ" "set backend.timezone instead"
+  "ACTIVE_FEDERATED_QUERY_USE_CASES" "set backend.federatedQueryUseCases instead"
+  "HGNC_GENESET_URL" "set backend.hgnc.genesetUrl instead"
+  "AUTHUP_URL" "set externalAuthup.clientId / externalAuthup.internalUrl instead; this env carries the Authup credential and is always rendered as a secret-backed entry, never through backend.config"
+  "APPLICATION_SECRET" "set auth.applicationSecret instead; this env is always rendered as a secret-backed entry, never through backend.config"
+-}}
 {{- range $k, $v := .Values.backend.config }}
+{{- if hasKey $reservedGuidance $k }}
+{{- fail (printf "dnpm-dip: backend.config.%s collides with the first-class %s env var; %s" $k $k (get $reservedGuidance $k)) }}
+{{- end }}
 {{ $k }}: {{ $v | toString | quote }}
 {{- end }}
 {{- end -}}
