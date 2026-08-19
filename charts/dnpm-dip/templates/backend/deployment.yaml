@@ -62,8 +62,43 @@ spec:
       {{- if .Values.backend.topologySpreadConstraints }}
       topologySpreadConstraints: {{- include "dnpm.topologySpreadConstraints" (dict "context" $ "component" "backend" "constraints" .Values.backend.topologySpreadConstraints) | nindent 8 }}
       {{- end }}
-      {{- if .Values.backend.initContainers }}
-      initContainers: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.initContainers "context" $) | nindent 8 }}
+      {{- if or .Values.backend.waitForAuthup.enabled .Values.backend.initContainers }}
+      initContainers:
+        {{- if .Values.backend.waitForAuthup.enabled }}
+        - name: wait-for-authup
+          image: {{ include "dnpm.images.image" (dict "imageRoot" .Values.backend.image "global" .Values.global "chart" .Chart) }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          {{- if .Values.backend.containerSecurityContext.enabled }}
+          securityContext: {{- include "dnpm.containerSecurityContext" .Values.backend.containerSecurityContext | nindent 12 }}
+          {{- end }}
+          env:
+            {{- /* Never AUTHUP_URL: that env carries the client credential
+                   inline (client://system:SECRET@...) and must not land in
+                   argv, where `kubectl describe` on this init container
+                   would show it. dnpm.authup.internalUrl carries no
+                   credential. */}}
+            - name: AUTHUP_WAIT_URL
+              value: {{ include "dnpm.authup.internalUrl" . | quote }}
+          command:
+            - sh
+            - -c
+            - |
+              attempt=0
+              max_attempts=$(( {{ .Values.backend.waitForAuthup.timeoutSeconds }} / {{ .Values.backend.waitForAuthup.intervalSeconds }} ))
+              echo "waiting for Authup at ${AUTHUP_WAIT_URL} (timeout {{ .Values.backend.waitForAuthup.timeoutSeconds }}s)"
+              until curl --fail --silent --output /dev/null "${AUTHUP_WAIT_URL}"; do
+                attempt=$((attempt + 1))
+                if [ "${attempt}" -ge "${max_attempts}" ]; then
+                  echo "Authup at ${AUTHUP_WAIT_URL} did not become reachable within {{ .Values.backend.waitForAuthup.timeoutSeconds }}s; check authup.enabled, or externalAuthup.internalUrl if pointing at an external IdP" >&2
+                  exit 1
+                fi
+                sleep {{ .Values.backend.waitForAuthup.intervalSeconds }}
+              done
+              echo "Authup is reachable"
+        {{- end }}
+        {{- if .Values.backend.initContainers }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.initContainers "context" $) | nindent 8 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: backend

@@ -2,7 +2,15 @@ remote: origin
 target-branch: master
 chart-dirs:
   - charts
-helm-extra-args: --timeout 600s
+# 900s: a cold runner pulls three images before anything boots (the ~787MB
+# Authup image, the ~264MB polling-module image, the ~380MB portal image,
+# roughly 1.4GB total), on top of Authup's own Postgres + JVM boot, the
+# backend's bounded wait for Authup (backend.waitForAuthup.timeoutSeconds,
+# 300s by default) plus its own JVM startup-probe budget (60 x 5s = 300s),
+# and the portal/broker-proxy/polling probes. 600s left too little headroom
+# once the wait-for-authup init container is counted against the same
+# install budget.
+helm-extra-args: --timeout 900s
 check-version-increment: false
 validate-maintainers: false
 lint-conf: .github/configs/lintconf.yaml

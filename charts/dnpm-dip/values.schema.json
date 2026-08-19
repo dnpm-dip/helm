@@ -1653,6 +1653,39 @@
           "required": [],
           "title": "topologySpreadConstraints",
           "type": "array"
+        },
+        "waitForAuthup": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": true,
+              "description": "Block the backend container behind an init container that polls\nAuthup before it starts. The api-gateway's StandaloneAuthupClient calls\nAuthup eagerly during Guice provisioning (permission/role model setup)\nand crashes the whole process on an unexpected response instead of\nretrying, so a fresh install (which starts the backend and Authup at\nthe same time, every time) races Authup's own boot and can crash-loop\nlong enough for Kubernetes' exponential backoff to eat most of the\ninstall budget even though Authup recovers quickly. The wait container\nreuses the backend's own image (it already ships curl: its own\nDockerfile HEALTHCHECK runs curl against itself) so this adds no image\nand no new value to pull or configure. Left enabled by default even\nwhen authup.enabled=false: an externally managed IdP is normally\nalready up, so the wait passes on its first attempt, but keeping it on\nalso catches a wrong externalAuthup.internalUrl at install time instead\nof letting the backend crash-loop against it.",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "intervalSeconds": {
+              "default": 5,
+              "description": "Seconds between polling attempts",
+              "required": [],
+              "title": "intervalSeconds",
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "default": 300,
+              "description": "Give up and fail the pod after this many seconds, rather than\nhanging until the Helm/kubectl install timeout",
+              "required": [],
+              "title": "timeoutSeconds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "timeoutSeconds",
+            "intervalSeconds"
+          ],
+          "title": "waitForAuthup",
+          "type": "object"
         }
       },
       "required": [
@@ -1670,6 +1703,7 @@
         "image",
         "persistence",
         "disableRestartOnChanges",
+        "waitForAuthup",
         "command",
         "args",
         "extraEnvVars",

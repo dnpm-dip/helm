@@ -156,6 +156,28 @@ backend:
     acknowledgeEphemeral: false
   # -- Skip the rolling restart when the config or the secrets change
   disableRestartOnChanges: false
+  waitForAuthup:
+    # -- Block the backend container behind an init container that polls
+    # Authup before it starts. The api-gateway's StandaloneAuthupClient calls
+    # Authup eagerly during Guice provisioning (permission/role model setup)
+    # and crashes the whole process on an unexpected response instead of
+    # retrying, so a fresh install (which starts the backend and Authup at
+    # the same time, every time) races Authup's own boot and can crash-loop
+    # long enough for Kubernetes' exponential backoff to eat most of the
+    # install budget even though Authup recovers quickly. The wait container
+    # reuses the backend's own image (it already ships curl: its own
+    # Dockerfile HEALTHCHECK runs curl against itself) so this adds no image
+    # and no new value to pull or configure. Left enabled by default even
+    # when authup.enabled=false: an externally managed IdP is normally
+    # already up, so the wait passes on its first attempt, but keeping it on
+    # also catches a wrong externalAuthup.internalUrl at install time instead
+    # of letting the backend crash-loop against it.
+    enabled: true
+    # -- Give up and fail the pod after this many seconds, rather than
+    # hanging until the Helm/kubectl install timeout
+    timeoutSeconds: 300
+    # -- Seconds between polling attempts
+    intervalSeconds: 5
   # -- Override the container command
   command: []
   # -- Override the container args
