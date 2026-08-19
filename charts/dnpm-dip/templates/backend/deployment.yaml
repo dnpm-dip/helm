@@ -77,24 +77,43 @@ spec:
                    argv, where `kubectl describe` on this init container
                    would show it. dnpm.authup.internalUrl carries no
                    credential. */}}
+            {{- /* The polled path is a DATABASE-BACKED read
+                   (backend.waitForAuthup.path), not Authup's "/" liveness
+                   endpoint: with its database stopped, authup beta.62 still
+                   answers 200 on "/" and 500 on /realms, so waiting on "/"
+                   releases the backend into an Authup that cannot answer a
+                   single query. */}}
             - name: AUTHUP_WAIT_URL
-              value: {{ include "dnpm.authup.internalUrl" . | quote }}
+              value: {{ printf "%s%s" (include "dnpm.authup.internalUrl" .) .Values.backend.waitForAuthup.path | quote }}
           command:
             - sh
             - -c
             - |
               attempt=0
+              streak=0
               max_attempts=$(( {{ .Values.backend.waitForAuthup.timeoutSeconds }} / {{ .Values.backend.waitForAuthup.intervalSeconds }} ))
-              echo "waiting for Authup at ${AUTHUP_WAIT_URL} (timeout {{ .Values.backend.waitForAuthup.timeoutSeconds }}s)"
-              until curl --fail --silent --output /dev/null "${AUTHUP_WAIT_URL}"; do
+              echo "waiting for Authup at ${AUTHUP_WAIT_URL} ({{ .Values.backend.waitForAuthup.successThreshold }} consecutive successes, timeout {{ .Values.backend.waitForAuthup.timeoutSeconds }}s)"
+              while true; do
+                {{- /* --max-time, not just --fail: an Authup whose database
+                       connection pool is exhausted still accepts the TCP
+                       connection and then never answers, which would hang one
+                       curl for the entire install budget. */}}
+                if curl --fail --silent --max-time {{ .Values.backend.waitForAuthup.requestTimeoutSeconds }} --output /dev/null "${AUTHUP_WAIT_URL}"; then
+                  streak=$((streak + 1))
+                  if [ "${streak}" -ge {{ .Values.backend.waitForAuthup.successThreshold }} ]; then
+                    break
+                  fi
+                else
+                  streak=0
+                fi
                 attempt=$((attempt + 1))
                 if [ "${attempt}" -ge "${max_attempts}" ]; then
-                  echo "Authup at ${AUTHUP_WAIT_URL} did not become reachable within {{ .Values.backend.waitForAuthup.timeoutSeconds }}s; check the authup subchart's pod status" >&2
+                  echo "Authup at ${AUTHUP_WAIT_URL} did not answer {{ .Values.backend.waitForAuthup.successThreshold }} times in a row within {{ .Values.backend.waitForAuthup.timeoutSeconds }}s; check the authup subchart's pod status and its database" >&2
                   exit 1
                 fi
                 sleep {{ .Values.backend.waitForAuthup.intervalSeconds }}
               done
-              echo "Authup is reachable"
+              echo "Authup is serving"
         {{- end }}
         {{- if .Values.backend.initContainers }}
         {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.initContainers "context" $) | nindent 8 }}

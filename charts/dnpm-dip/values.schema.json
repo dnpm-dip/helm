@@ -1670,7 +1670,7 @@
           "properties": {
             "enabled": {
               "default": true,
-              "description": "Block the backend container behind an init container that polls\nAuthup before it starts. The api-gateway's StandaloneAuthupClient calls\nAuthup eagerly during Guice provisioning (permission/role model setup)\nand crashes the whole process on an unexpected response instead of\nretrying, so a fresh install (which starts the backend and Authup at\nthe same time, every time) races Authup's own boot and can crash-loop\nlong enough for Kubernetes' exponential backoff to eat most of the\ninstall budget even though Authup recovers quickly. The wait container\nreuses the backend's own image (it already ships curl: its own\nDockerfile HEALTHCHECK runs curl against itself) so this adds no image\nand no new value to pull or configure. Authup is always this release's\nown subchart, deployed alongside the backend on every install, so this\nrace is always in play; there is no externally managed IdP case where\nit would be safe to turn off.",
+              "description": "Block the backend container behind an init container that polls\nAuthup before it starts. The api-gateway's StandaloneAuthupClient\nestablishes the permission/role model in one eager call during Guice\nprovisioning, and that call is made EXACTLY ONCE: unlike peer discovery\nand the HGNC fetch (both of which log \"retrying in 15 s\"), it never\nretries, and it does not fail the process either. Measured against the\nimage with Authup unreachable at boot: the pod logs \"Setting up\npermission/role model\" then \"ERROR Error(s) occurred setting up\npermission/role model\", keeps serving, and stays healthy (`docker\ninspect`: running, healthy, 0 restarts) with every login\nauthorization-broken until something restarts it. This init container\nnarrows the race a fresh install always runs (backend and Authup start\ntogether); it cannot close it, because init containers do not re-run\nwhen the backend container itself restarts, and the api-gateway needs\nroughly 17 more seconds of JVM boot after the init container passes.\nSee NOTES.txt and DESIGN.md open item 5 for recognizing and recovering\nfrom the broken state. The wait container reuses the backend's own\nimage (it already ships curl: its own Dockerfile HEALTHCHECK runs curl\nagainst itself) so this adds no image to pull. Authup is always this\nrelease's own subchart, deployed alongside the backend on every\ninstall, so this race is always in play; there is no externally managed\nIdP case where it would be safe to turn off.",
               "required": [],
               "title": "enabled",
               "type": "boolean"
@@ -1680,6 +1680,27 @@
               "description": "Seconds between polling attempts",
               "required": [],
               "title": "intervalSeconds",
+              "type": "integer"
+            },
+            "path": {
+              "default": "/realms",
+              "description": "Path polled on the Authup server, appended to its in-cluster URL. It\nmust be a DATABASE-BACKED read, not a liveness endpoint: measured\nagainst authup 1.0.0-beta.62 with its PostgreSQL stopped, \"GET /\" (what\nAuthup's own chart probes, so what its Service readiness means) still\nanswers 200 while \"GET /realms\" answers 500. Waiting on \"/\" would\nrelease the backend into an Authup that cannot serve a single query,\nwhich is the same dead end as not waiting at all. /realms is\nunauthenticated and returns the realm list",
+              "required": [],
+              "title": "path",
+              "type": "string"
+            },
+            "requestTimeoutSeconds": {
+              "default": 5,
+              "description": "Per-attempt timeout in seconds. Without it a hung Authup (its\nconnection pool exhausted, TCP still accepting) blocks a single curl\nforever and the loop never reaches its next attempt",
+              "required": [],
+              "title": "requestTimeoutSeconds",
+              "type": "integer"
+            },
+            "successThreshold": {
+              "default": 3,
+              "description": "Consecutive successful checks required before the backend starts.\nMore than one because a single success can catch an Authup that is\nonly momentarily up (a rolling upgrade rolls both Deployments at\nonce), and the backend's one-shot Authup call happens ~17s later",
+              "required": [],
+              "title": "successThreshold",
               "type": "integer"
             },
             "timeoutSeconds": {
@@ -1693,7 +1714,10 @@
           "required": [
             "enabled",
             "timeoutSeconds",
-            "intervalSeconds"
+            "intervalSeconds",
+            "path",
+            "successThreshold",
+            "requestTimeoutSeconds"
           ],
           "title": "waitForAuthup",
           "type": "object"

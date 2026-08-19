@@ -44,6 +44,28 @@ Authup (identity provider, managed by this release):
 {{- end }}
   In-cluster URL: {{ $authupInternalUrl }}
 
+!! KNOW THIS FAILURE MODE: the backend sets up its permission/role model in
+   Authup ONCE, at boot, and never retries. If Authup is not answering at that
+   moment, the backend logs
+
+     StandaloneAuthupClient - Setting up permission/role model
+     StandaloneAuthupClient - Error(s) occurred setting up permission/role model
+
+   and then KEEPS SERVING. The pod stays Ready, /peer2peer/status keeps
+   returning 200, and every login is authorization-broken until the pod is
+   restarted. Nothing in Kubernetes notices, because the api-gateway exposes
+   no endpoint that reflects the setup result.
+
+   Check for it:
+     kubectl -n {{ include "dnpm.namespace" . }} logs deployment/{{ include "dnpm.backend.fullname" . }} | grep "permission/role model"
+   Recover from it (safe at any time, the setup is idempotent):
+     kubectl -n {{ include "dnpm.namespace" . }} rollout restart deployment/{{ include "dnpm.backend.fullname" . }}
+{{- if not .Values.backend.waitForAuthup.enabled }}
+
+   backend.waitForAuthup is DISABLED on this release, so nothing at all holds
+   the backend back until Authup can answer. Turn it back on.
+{{- end }}
+
 Credentials:
   Authup admin username: admin
 {{- if .Values.auth.existingSecret }}

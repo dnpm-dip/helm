@@ -170,25 +170,51 @@ backend:
   disableRestartOnChanges: false
   waitForAuthup:
     # -- Block the backend container behind an init container that polls
-    # Authup before it starts. The api-gateway's StandaloneAuthupClient calls
-    # Authup eagerly during Guice provisioning (permission/role model setup)
-    # and crashes the whole process on an unexpected response instead of
-    # retrying, so a fresh install (which starts the backend and Authup at
-    # the same time, every time) races Authup's own boot and can crash-loop
-    # long enough for Kubernetes' exponential backoff to eat most of the
-    # install budget even though Authup recovers quickly. The wait container
-    # reuses the backend's own image (it already ships curl: its own
-    # Dockerfile HEALTHCHECK runs curl against itself) so this adds no image
-    # and no new value to pull or configure. Authup is always this release's
-    # own subchart, deployed alongside the backend on every install, so this
-    # race is always in play; there is no externally managed IdP case where
-    # it would be safe to turn off.
+    # Authup before it starts. The api-gateway's StandaloneAuthupClient
+    # establishes the permission/role model in one eager call during Guice
+    # provisioning, and that call is made EXACTLY ONCE: unlike peer discovery
+    # and the HGNC fetch (both of which log "retrying in 15 s"), it never
+    # retries, and it does not fail the process either. Measured against the
+    # image with Authup unreachable at boot: the pod logs "Setting up
+    # permission/role model" then "ERROR Error(s) occurred setting up
+    # permission/role model", keeps serving, and stays healthy (`docker
+    # inspect`: running, healthy, 0 restarts) with every login
+    # authorization-broken until something restarts it. This init container
+    # narrows the race a fresh install always runs (backend and Authup start
+    # together); it cannot close it, because init containers do not re-run
+    # when the backend container itself restarts, and the api-gateway needs
+    # roughly 17 more seconds of JVM boot after the init container passes.
+    # See NOTES.txt and DESIGN.md open item 5 for recognizing and recovering
+    # from the broken state. The wait container reuses the backend's own
+    # image (it already ships curl: its own Dockerfile HEALTHCHECK runs curl
+    # against itself) so this adds no image to pull. Authup is always this
+    # release's own subchart, deployed alongside the backend on every
+    # install, so this race is always in play; there is no externally managed
+    # IdP case where it would be safe to turn off.
     enabled: true
     # -- Give up and fail the pod after this many seconds, rather than
     # hanging until the Helm/kubectl install timeout
     timeoutSeconds: 300
     # -- Seconds between polling attempts
     intervalSeconds: 5
+    # -- Path polled on the Authup server, appended to its in-cluster URL. It
+    # must be a DATABASE-BACKED read, not a liveness endpoint: measured
+    # against authup 1.0.0-beta.62 with its PostgreSQL stopped, "GET /" (what
+    # Authup's own chart probes, so what its Service readiness means) still
+    # answers 200 while "GET /realms" answers 500. Waiting on "/" would
+    # release the backend into an Authup that cannot serve a single query,
+    # which is the same dead end as not waiting at all. /realms is
+    # unauthenticated and returns the realm list
+    path: /realms
+    # -- Consecutive successful checks required before the backend starts.
+    # More than one because a single success can catch an Authup that is
+    # only momentarily up (a rolling upgrade rolls both Deployments at
+    # once), and the backend's one-shot Authup call happens ~17s later
+    successThreshold: 3
+    # -- Per-attempt timeout in seconds. Without it a hung Authup (its
+    # connection pool exhausted, TCP still accepting) blocks a single curl
+    # forever and the loop never reaches its next attempt
+    requestTimeoutSeconds: 5
   # -- Override the container command
   command: []
   # -- Override the container args
