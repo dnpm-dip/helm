@@ -192,8 +192,14 @@ backend:
     # install, so this race is always in play; there is no externally managed
     # IdP case where it would be safe to turn off.
     enabled: true
-    # -- Give up and fail the pod after this many seconds, rather than
-    # hanging until the Helm/kubectl install timeout
+    # -- Give up and fail the pod after roughly this many seconds of FAILED
+    # polling (real elapsed time, checked only after a failed attempt),
+    # rather than hanging until the Helm/kubectl install timeout. A
+    # streak of successes is never cut short by this, however long it
+    # takes to reach successThreshold: a healthy Authup can never be
+    # rejected by an unlucky combination of this, intervalSeconds and
+    # successThreshold. Worst-case overshoot past this value is bounded by
+    # one more requestTimeoutSeconds
     timeoutSeconds: 300
     # -- Seconds between polling attempts
     intervalSeconds: 5

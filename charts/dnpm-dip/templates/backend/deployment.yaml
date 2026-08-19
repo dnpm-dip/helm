@@ -89,9 +89,19 @@ spec:
             - sh
             - -c
             - |
-              attempt=0
+              {{- /* The deadline is real elapsed wall-clock time, not an
+                     attempt counter: a counter that successes also consumed
+                     could exhaust itself before successThreshold consecutive
+                     successes were reached (e.g. intervalSeconds=30
+                     timeoutSeconds=60 leaves only 2 attempts for a
+                     successThreshold of 3), rejecting a perfectly healthy
+                     Authup. The deadline below is only ever consulted after a
+                     FAILED poll, so a streak of successes keeps going until
+                     it reaches successThreshold no matter how long that
+                     takes: a healthy Authup can never be rejected by an
+                     unlucky interval/timeout/threshold combination. */}}
+              start_time=$(date +%s)
               streak=0
-              max_attempts=$(( {{ .Values.backend.waitForAuthup.timeoutSeconds }} / {{ .Values.backend.waitForAuthup.intervalSeconds }} ))
               echo "waiting for Authup at ${AUTHUP_WAIT_URL} ({{ .Values.backend.waitForAuthup.successThreshold }} consecutive successes, timeout {{ .Values.backend.waitForAuthup.timeoutSeconds }}s)"
               while true; do
                 {{- /* --max-time, not just --fail: an Authup whose database
@@ -105,11 +115,16 @@ spec:
                   fi
                 else
                   streak=0
-                fi
-                attempt=$((attempt + 1))
-                if [ "${attempt}" -ge "${max_attempts}" ]; then
-                  echo "Authup at ${AUTHUP_WAIT_URL} did not answer {{ .Values.backend.waitForAuthup.successThreshold }} times in a row within {{ .Values.backend.waitForAuthup.timeoutSeconds }}s; check the authup subchart's pod status and its database" >&2
-                  exit 1
+                  {{- /* Checked only on failure and only after the curl
+                         above returns, so the worst-case overshoot past
+                         timeoutSeconds is bounded by one more
+                         requestTimeoutSeconds, not by max_attempts *
+                         (requestTimeoutSeconds + intervalSeconds). */}}
+                  now=$(date +%s)
+                  if [ $(( now - start_time )) -ge {{ .Values.backend.waitForAuthup.timeoutSeconds }} ]; then
+                    echo "Authup at ${AUTHUP_WAIT_URL} did not answer {{ .Values.backend.waitForAuthup.successThreshold }} times in a row within {{ .Values.backend.waitForAuthup.timeoutSeconds }}s; check the authup subchart's pod status and its database" >&2
+                    exit 1
+                  fi
                 fi
                 sleep {{ .Values.backend.waitForAuthup.intervalSeconds }}
               done

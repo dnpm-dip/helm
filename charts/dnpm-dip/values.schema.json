@@ -1705,7 +1705,7 @@
             },
             "timeoutSeconds": {
               "default": 300,
-              "description": "Give up and fail the pod after this many seconds, rather than\nhanging until the Helm/kubectl install timeout",
+              "description": "Give up and fail the pod after roughly this many seconds of FAILED\npolling (real elapsed time, checked only after a failed attempt),\nrather than hanging until the Helm/kubectl install timeout. A\nstreak of successes is never cut short by this, however long it\ntakes to reach successThreshold: a healthy Authup can never be\nrejected by an unlucky combination of this, intervalSeconds and\nsuccessThreshold. Worst-case overshoot past this value is bounded by\none more requestTimeoutSeconds",
               "required": [],
               "title": "timeoutSeconds",
               "type": "integer"
