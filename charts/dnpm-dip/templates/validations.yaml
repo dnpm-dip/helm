@@ -27,3 +27,21 @@ heading rather than interleaving.
 {{- $_ := include "dnpm.apiUrl" . -}}
 {{- $_ := include "dnpm.portalUrl" . -}}
 {{- $_ := include "dnpm.authup.publicUrl" . -}}
+
+{{/* -- Shared auth Secret name -- */}}
+
+{{/* The subchart cannot call this chart's helpers with this chart's values, so
+     the shared Secret name is written twice (global.dnpm.auth.secretName and
+     authup.auth.existingSecret). Both render here, in one context, so a
+     mismatch fails at render instead of at login. Wrapped in `.Values.authup`
+     because that value block does not exist until Task 5 wires the Authup
+     subchart; inert until then. */}}
+{{- if .Values.authup -}}
+{{- if .Values.authup.enabled -}}
+{{- $ours := include "dnpm.tplvalues.render" (dict "value" .Values.global.dnpm.auth.secretName "context" .) -}}
+{{- $theirs := include "dnpm.tplvalues.render" (dict "value" (.Values.authup.auth.existingSecret | default "") "context" .) -}}
+{{- if ne $ours $theirs -}}
+{{- fail (printf "dnpm-dip: global.dnpm.auth.secretName (%s) and authup.auth.existingSecret (%s) must name the same Secret" $ours $theirs) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

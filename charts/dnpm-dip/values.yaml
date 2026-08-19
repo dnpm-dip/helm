@@ -77,6 +77,29 @@ externalAuthup:
   # (<publicBaseUrl>/auth/).
   url: ""
 
+## @section Authentication
+
+auth:
+  # -- Existing Secret holding the keys below instead of the chart-managed one
+  # (tpl-rendered). The Authup subchart must point at the same Secret
+  # (authup.auth.existingSecret)
+  existingSecret: ""
+  # -- Authup admin password ("" = generated once and kept across upgrades)
+  adminPassword: ""
+  # -- Authup system client secret, used by the backend ("" = generated once)
+  systemClientSecret: ""
+  # -- Play HTTP secret key signing the backend's session and CSRF cookies
+  # ("" = generated once). Never leave this to the image default: the
+  # Dockerfile's default is a fixed literal string, not a random value
+  applicationSecret: ""
+  secretKeys:
+    # -- Key holding the Authup admin password
+    adminPasswordKey: admin-password
+    # -- Key holding the Authup system client secret
+    systemClientSecretKey: system-client-secret
+    # -- Key holding the Play HTTP secret key
+    applicationSecretKey: application-secret
+
 ## @section Service account
 
 serviceAccount:
