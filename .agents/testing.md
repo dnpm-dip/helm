@@ -85,8 +85,8 @@ helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set back
   --set global.dnpm.hostname=d.example.org --set global.dnpm.tls=true \
   --set backend.ingress.enabled=true --set backend.peer2peer.exposure=public --set backend.etl.exposure=public \
   --set authup.server.ingress.enabled=true                                        # TLS on this chart's routes, plaintext /auth
-helm template a-release-name-long-enough-to-pass-authups-own-truncation charts/dnpm-dip $BASE \
-  --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid   # derived Authup Service name would be wrong
+helm template a-release-name-just-past-the-length-guard-thresh charts/dnpm-dip $BASE \
+  --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid   # derived Authup Service name would be wrong (46-53 char window: Helm itself rejects release names over 53)
 ```
 
 Every line fails for the reason named in its own comment, except the one

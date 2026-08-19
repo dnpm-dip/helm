@@ -1,9 +1,9 @@
-# DNPM:DIP Helm Chart Repository — Design
+# DNPM:DIP Helm Chart Repository - Design
 
 Status: draft for review. Distilled from `dnpm-dip/deployment` (the reference
 docker-compose deployment, v1.2.1), the image contracts of
 `dnpm-dip/api-gateway`, `dnpm-dip/portal` and `dnpm-dip/http-polling-module`,
-the repo/chart conventions proven in `authup/helm`, and `PrivateAIM/helm` —
+the repo/chart conventions proven in `authup/helm`, and `PrivateAIM/helm`:
 the one production umbrella chart that already embeds Authup, whose
 `flame-hub` chart is this design's closest working precedent. Every decision
 below cites its evidence.
@@ -117,7 +117,7 @@ deployment repo and is a single JVM workload).
 | `backend/` | API gateway | `ghcr.io/dnpm-dip/api-gateway` | 9000 | Deployment, 1 replica, `Recreate`, PVC |
 | `portal/` | Portal (Nuxt SSR) | `ghcr.io/dnpm-dip/portal` | 3000 | Deployment, N replicas, HPA |
 | `broker-proxy/` | Forward proxy | `nginx` | 9010 (+ intake) | Deployment, optional |
-| `polling/` | HttpPollingModule | `ghcr.io/dnpm-dip/http-polling-module` | — | Deployment, optional |
+| `polling/` | HttpPollingModule | `ghcr.io/dnpm-dip/http-polling-module` | n/a | Deployment, optional |
 | (dependency) | Authup server-core | `authup/authup` | 3000 | `authup/helm`, conditional |
 
 Per-component template directories with near-duplicate deployment skeletons,
@@ -131,7 +131,7 @@ ports only. (`HTTP_PORT` remains overridable through `backend.extraEnvVars` for
 anyone who needs it, but the probes follow the value.)
 
 **Probes.** The api-gateway's own healthcheck is
-`GET /peer2peer/status` on 9000 — the chart reuses that path for readiness and
+`GET /peer2peer/status` on 9000: the chart reuses that path for readiness and
 liveness, with a generous `startupProbe` (JVM boot, catalog loading and the
 HGNC gene-set fetch happen before the first response). The portal gets a plain
 TCP/HTTP `/` probe.
@@ -157,7 +157,7 @@ component; `commonLabels`/`podLabels` never leak into a selector.
 | `CONNECTOR_TYPE` | `dnpm.dip.connector.type` | `backend.connector.type` |
 | `APPLICATION_SECRET` | `play.http.secret.key` | chart-managed Secret (§3.4) |
 | `RD_RANDOM_DATA` / `MTB_RANDOM_DATA` | query data generators | `backend.randomData.*`, default `-1` |
-| `HTTP_PORT`, `CONFIG_DIR`, `DATA_DIR`, `PID_FILE` | — | fixed by the chart |
+| `HTTP_PORT`, `CONFIG_DIR`, `DATA_DIR`, `PID_FILE` | n/a | fixed by the chart |
 
 plus env read by the application itself: `HGNC_GENESET_URL`, `TZ`,
 `ACTIVE_FEDERATED_QUERY_USE_CASES`. Extra env set through `backend.config`
@@ -168,22 +168,22 @@ misconfiguration can never silently shadow a derived value.
 Three files must exist under `/dnpm_config`, because the entrypoint passes
 their paths unconditionally:
 
-- **`config.xml`** — the only file worth modelling. Values:
+- **`config.xml`**: the only file worth modelling. Values:
   `backend.connector.type` (`broker` | `peer2peer`), `backend.connector.broker.baseUrl`
   (**derived** from the in-chart broker proxy Service when it is enabled),
   `updatePeriodMinutes`, `timeoutSeconds`, and `backend.connector.peers[]`
   (`{id, name, baseUrl}`) for the peer-to-peer topology.
-- **`production.conf`** — shipped as the upstream template's content with two
+- **`production.conf`**: shipped as the upstream template's content with two
   knobs (`backend.play.maxMemoryBuffer`, `backend.play.allowedHosts`; CORS
   stays as upstream ships it).
-- **`logback.xml`** — shipped with the **console appender only**. The compose
+- **`logback.xml`**: shipped with the **console appender only**. The compose
   default also writes a rolling file into the data volume, which in Kubernetes
   means logs that no log collector sees and a PVC that fills up. File logging
   becomes `backend.logging.file.enabled`.
 
 Each of the three accepts a raw string override (`backend.config.configXml`,
 `.productionConf`, `.logbackXml`) and the whole directory can be replaced with
-`backend.existingConfigMap`. Anything beyond that is out of scope — the chart
+`backend.existingConfigMap`. Anything beyond that is out of scope: the chart
 does not mirror the application's config schema (Authelia's 714-line configMap
 treadmill is the cautionary tale).
 
@@ -210,7 +210,7 @@ Nothing sensitive is ever rendered as a pod env literal or into a ConfigMap.
   `lookup` is inert under `helm template` and ArgoCD, so GitOps users must set
   values explicitly or use `existingSecret`. NOTES and the README say so.
 
-### 3.5 Authup — the subchart dependency
+### 3.5 Authup: the subchart dependency
 
 ```yaml
 authup:
@@ -228,7 +228,7 @@ externalAuthup:
 ```
 
 **Credentials: this chart owns the Secret, Authup consumes it.** The
-alternative — reading the secret the Authup chart generates for itself — would
+alternative (reading the secret the Authup chart generates for itself) would
 force this chart to reconstruct the child's generated resource name, which the
 child computes with its own fullname and truncation rules. `PrivateAIM/helm`
 settled this already: `flame-hub` renders one `flame-hub-auth` Secret with
@@ -243,8 +243,8 @@ standalone chart).
 
 **Injection: the credential rides inside a URL.** compose passes
 `AUTHUP_URL=client://system:${AUTHUP_SECRET}@http://authup:3000` (commit
-`28c9c4f`, "migrated to client auth") — a single env carrying the credential
-inline. This is where DNPM:DIP differs from the FLAME consumers, which take a
+`28c9c4f`, "migrated to client auth"). This is a single env carrying the
+credential inline. This is where DNPM:DIP differs from the FLAME consumers, which take a
 discrete `CLIENT_SECRET` env and can use a plain `secretKeyRef`. Rather than
 render the secret into an env ConfigMap, the chart lets Kubernetes compose the
 URL:
@@ -262,10 +262,10 @@ credential never leaves the Secret object.
 
 **In-cluster addressing.** `authup/helm` names its server Service
 `<release>-authup-server` on port 3000 (verified by rendering the chart). A
-helper derives it, and `externalAuthup.internalUrl` overrides it — required
+helper derives it, and `externalAuthup.internalUrl` overrides it: required
 for an external IdP, and for anyone who sets `authup.fullnameOverride`.
 
-Cross-chart wiring uses `global.dnpm.*` — the only values a subchart and a
+Cross-chart wiring uses `global.dnpm.*`: the only values a subchart and a
 parent can share, and the same mechanism `flame-hub` uses for its PostgreSQL
 coordinates. The parent's `values.yaml` pre-wires the dependency with
 tpl-rendered expressions evaluated in the subchart's context, so the operator
@@ -319,9 +319,9 @@ The compose reverse proxy defines the public contract of a node:
 | `/api/*/peer2peer` | backend:9000 | strip `/api`, **mTLS required** |
 
 The chart renders **one Ingress per route** rather than the single shared
-Ingress `flame-hub` uses. Their shape works — one object, paths
+Ingress `flame-hub` uses. Their shape works: one object, paths
 `/core(/|$)(.*)` … `/()(.*)`, a single `rewrite-target: /$2` that is the
-identity rewrite for the root path — but it costs them a hardcoded
+identity rewrite for the root path. But it costs them a hardcoded
 `{{ .Release.Name }}-authup-server-core` backend reference, because a parent
 cannot ask a subchart for its Service name. Per-route objects avoid that
 entirely: the Authup route is rendered by the Authup subchart itself (its
@@ -374,7 +374,7 @@ From the one hostname the chart derives everything: `HATEOAS_HOST`,
 `NUXT_PUBLIC_API_URL`, `NUXT_PUBLIC_AUTHUP_URL`, the Authup `publicUrl` and the
 trusted origin. The portal's SSR-side URLs (`NUXT_API_URL`, `NUXT_AUTHUP_URL`)
 default to in-cluster Service URLs, keeping server-side traffic off the
-ingress — compose does the same.
+ingress. Compose does the same.
 
 **Protecting the unauthenticated sub-APIs.** `/api/*/peer2peer` and
 `/api/*/etl` are not behind the login mechanism; the deployment README is
@@ -412,7 +412,7 @@ the chart documents and covers in the render matrix. The stronger reason is
 scope: with ingress-nginx the `auth-tls-*` annotations are compiled into the
 SERVER block of the hostname they appear on, not into the single location, so
 a guard on the shared hostname can make the whole host demand a client
-certificate — the portal included. The compose deployment works around
+certificate (the portal included). The compose deployment works around
 exactly this with a server-level `ssl_verify_client optional` plus a
 per-location `403`, which an Ingress object cannot express. Confirming the
 behavior needs a live controller (open item 4), so the chart does not guess:
@@ -439,7 +439,7 @@ forward proxy has:
 
 The template keeps upstream's dynamic-resolution `set $upstream ...` form,
 because the simpler `proxy_pass` variant makes nginx refuse to start when the
-broker is unreachable at boot — an availability trap that is much worse under
+broker is unreachable at boot: an availability trap that is much worse under
 a Kubernetes restart loop than under compose. That form comes with an
 obligation: nginx resolves a variable upstream itself and never falls back to
 `/etc/resolv.conf`, so a missing `resolver` directive turns every proxied
@@ -453,7 +453,7 @@ to `""`; `""` stays available for an upstream reached by literal IP.
 `config.properties` (`queue`, `target`, timeouts). Its `target` cannot be the
 backend Service directly: the module forwards the queued request path
 verbatim, and those paths carry the `/api` prefix that the backend does not
-serve — the reason compose points it at the reverse proxy instead of the
+serve: the reason compose points it at the reverse proxy instead of the
 backend (commit `05dd705`, "URI-prefix-removal problem"). With the reverse
 proxy gone, the chart adds a small **intake** server block to the broker-proxy
 nginx that strips `/api` and forwards to the backend Service, and points
@@ -630,7 +630,7 @@ controller.
 renovate with the `helm-values`, `helmv3` and `github-actions`
 managers: image tags in `values.yaml`, the Authup subchart version in
 `Chart.yaml`, and workflow actions, all as Conventional Commits. Because the
-dependency is a *published* chart, this is the whole story —
+dependency is a *published* chart, this is the whole story:
 `PrivateAIM/helm`'s release-please `extra-files` jsonpath trick (bumping a
 dependency pin inside a consumer's `Chart.yaml` in the same release PR) exists
 for `file://` dependencies inside one repo and is not needed here.
@@ -676,7 +676,7 @@ Items 3 and 4 remain genuinely open.
    root (`docker run --rm --entrypoint id <image>`, see §3.11), which is why
    `runAsNonRoot` is false everywhere; what remains open is whether each image
    tolerates `readOnlyRootFilesystem: true` given a writable `/dnpm_data`, a
-   tmp dir, and — for nginx — a writable `/var/cache/nginx` and `/var/run`,
+   tmp dir, and (for nginx) a writable `/var/cache/nginx` and `/var/run`,
    which are exactly the paths that made uid 101 fail.
 4. **ingress-nginx route ordering** for the peer2peer/ETL sub-path guards, to
    be confirmed on a real controller; the separate-hostname shape is the
