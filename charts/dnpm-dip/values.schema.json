@@ -1,0 +1,1683 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "auth": {
+      "additionalProperties": false,
+      "description": "#",
+      "properties": {
+        "adminPassword": {
+          "default": "",
+          "description": "Authup admin password (\"\" = generated once and kept across upgrades)",
+          "required": [],
+          "title": "adminPassword",
+          "type": "string"
+        },
+        "applicationSecret": {
+          "default": "",
+          "description": "Play HTTP secret key signing the backend's session and CSRF cookies\n(\"\" = generated once). Never leave this to the image default: the\nDockerfile's default is a fixed literal string, not a random value",
+          "required": [],
+          "title": "applicationSecret",
+          "type": "string"
+        },
+        "existingSecret": {
+          "default": "",
+          "description": "Existing Secret holding the keys below instead of the chart-managed one\n(tpl-rendered). The Authup subchart must point at the same Secret\n(authup.auth.existingSecret)",
+          "required": [],
+          "title": "existingSecret",
+          "type": "string"
+        },
+        "secretKeys": {
+          "additionalProperties": false,
+          "properties": {
+            "adminPasswordKey": {
+              "default": "admin-password",
+              "description": "Key holding the Authup admin password",
+              "required": [],
+              "title": "adminPasswordKey",
+              "type": "string"
+            },
+            "applicationSecretKey": {
+              "default": "application-secret",
+              "description": "Key holding the Play HTTP secret key",
+              "required": [],
+              "title": "applicationSecretKey",
+              "type": "string"
+            },
+            "systemClientSecretKey": {
+              "default": "system-client-secret",
+              "description": "Key holding the Authup system client secret",
+              "required": [],
+              "title": "systemClientSecretKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adminPasswordKey",
+            "systemClientSecretKey",
+            "applicationSecretKey"
+          ],
+          "title": "secretKeys",
+          "type": "object"
+        },
+        "systemClientSecret": {
+          "default": "",
+          "description": "Authup system client secret, used by the backend (\"\" = generated once)",
+          "required": [],
+          "title": "systemClientSecret",
+          "type": "string"
+        }
+      },
+      "required": [
+        "existingSecret",
+        "adminPassword",
+        "systemClientSecret",
+        "applicationSecret",
+        "secretKeys"
+      ],
+      "title": "auth",
+      "type": "object"
+    },
+    "authup": {
+      "additionalProperties": true,
+      "description": "Values passed to the Authup subchart (https://github.com/authup/helm).\nThe values below are the wiring this chart needs; everything the Authup chart\noffers can be set here as well.\n\nNOTE on `enabled`: deliberately NOT declared with a default value here.\nAuthup/helm's own values.schema.json is `additionalProperties: false` at\nchart ROOT (global is open again as of 0.2.2, but root is not), so an\n`enabled: true` key merged into the subchart's own values (exactly what\nChart.yaml's `condition: authup.enabled` needs present to gate rendering)\nfails Authup's schema validation the moment the subchart actually renders.\nHelm treats an unresolved condition path as \"included\" by default, so\nomitting the key here still deploys Authup by default; set\n`--set authup.enabled=false` to disable it (this chart's own templates read\nthe value through the dnpm.authup.enabled helper in _authup.tpl, which\nnever spells out a direct dotted reference to this key, so it does not\ncreate a values-coverage false positive for a key this chart intentionally\nnever defaults). Explicitly setting `authup.enabled=true` re-triggers the\nsame upstream schema conflict; leave it unset to get the (equivalent)\ndefault.",
+      "properties": {
+        "adminConsole": {
+          "additionalProperties": false,
+          "description": "The DNPM portal is the console, so the Authup admin console stays off",
+          "properties": {
+            "enabled": {
+              "default": false,
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "title": "adminConsole",
+          "type": "object"
+        },
+        "auth": {
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "default": "{{ .Release.Name }}-dnpm-auth",
+              "description": "Must name the same Secret as global.dnpm.auth.secretName",
+              "required": [],
+              "title": "existingSecret",
+              "type": "string"
+            },
+            "secretKeys": {
+              "additionalProperties": true,
+              "description": "Override Authup's own secret key names (e.g. systemClientSecretKey)\nif the shared Secret uses non-default keys. Empty by default: Authup's\nown \"system-client-secret\" default already matches\nauth.secretKeys.systemClientSecretKey below; set\nsystemClientSecretKey here only to diverge from it deliberately, and\nthe guard in validations.yaml will catch an accidental mismatch.",
+              "required": [],
+              "title": "secretKeys"
+            },
+            "systemClientEnabled": {
+              "default": true,
+              "description": "The backend authenticates as the built-in system client",
+              "required": [],
+              "title": "systemClientEnabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "existingSecret",
+            "systemClientEnabled"
+          ],
+          "title": "auth",
+          "type": "object"
+        },
+        "server": {
+          "additionalProperties": false,
+          "properties": {
+            "ingress": {
+              "additionalProperties": false,
+              "properties": {
+                "annotations": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "nginx.ingress.kubernetes.io/proxy-buffer-size": {
+                      "default": "256k",
+                      "required": [],
+                      "title": "nginx.ingress.kubernetes.io/proxy-buffer-size",
+                      "type": "string"
+                    },
+                    "nginx.ingress.kubernetes.io/rewrite-target": {
+                      "default": "/$2",
+                      "required": [],
+                      "title": "nginx.ingress.kubernetes.io/rewrite-target",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "nginx.ingress.kubernetes.io/rewrite-target",
+                    "nginx.ingress.kubernetes.io/proxy-buffer-size"
+                  ],
+                  "title": "annotations",
+                  "type": "object"
+                },
+                "enabled": {
+                  "default": false,
+                  "description": "Route /auth on the shared hostname to Authup",
+                  "required": [],
+                  "title": "enabled",
+                  "type": "boolean"
+                },
+                "hostname": {
+                  "default": "{{ .Values.global.dnpm.hostname }}",
+                  "required": [],
+                  "title": "hostname",
+                  "type": "string"
+                },
+                "path": {
+                  "default": "/auth(/|$)(.*)",
+                  "required": [],
+                  "title": "path",
+                  "type": "string"
+                },
+                "pathType": {
+                  "default": "ImplementationSpecific",
+                  "required": [],
+                  "title": "pathType",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "enabled",
+                "hostname",
+                "path",
+                "pathType",
+                "annotations"
+              ],
+              "title": "ingress",
+              "type": "object"
+            },
+            "publicUrl": {
+              "default": "{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}",
+              "description": "Derived from global.dnpm.*, rendered in the subchart's own context\n(requires authup/helm \u003e= 0.2.2, see global.dnpm's comment above)",
+              "required": [],
+              "title": "publicUrl",
+              "type": "string"
+            },
+            "trustedOrigins": {
+              "description": "The portal's origin must be trusted or every login dead-ends.\nA list because Authup's schema types trustedOrigins strictly as an\narray even though it also documents comma-separated-string support;\neach element is tpl-rendered independently in the subchart's context.",
+              "items": {
+                "anyOf": [
+                  {
+                    "required": [],
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "required": [],
+              "title": "trustedOrigins",
+              "type": "array"
+            }
+          },
+          "required": [
+            "publicUrl",
+            "trustedOrigins",
+            "ingress"
+          ],
+          "title": "server",
+          "type": "object"
+        }
+      },
+      "required": [
+        "adminConsole",
+        "auth",
+        "server"
+      ],
+      "title": "authup"
+    },
+    "backend": {
+      "additionalProperties": false,
+      "description": "#",
+      "properties": {
+        "affinity": {
+          "additionalProperties": true,
+          "description": "Affinity (overrides the anti-affinity preset when set)",
+          "required": [],
+          "title": "affinity"
+        },
+        "args": {
+          "description": "Override the container args",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "args",
+          "type": "array"
+        },
+        "command": {
+          "description": "Override the container command",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "command",
+          "type": "array"
+        },
+        "config": {
+          "additionalProperties": true,
+          "description": "Extra environment variables rendered literally into the env ConfigMap.\nNote the distinction from backend.configFiles above, which holds raw file\ncontent for the three mounted config files, not environment variables",
+          "required": [],
+          "title": "config"
+        },
+        "configFiles": {
+          "additionalProperties": false,
+          "description": "Raw overrides for the three mounted files. Note the distinction from\nbackend.config below, which holds literal environment variables, not file\ncontent",
+          "properties": {
+            "configXml": {
+              "default": "",
+              "description": "Raw config.xml content, replacing the generated one (\"\" = generated)",
+              "required": [],
+              "title": "configXml",
+              "type": "string"
+            },
+            "logbackXml": {
+              "default": "",
+              "description": "Raw logback.xml content (\"\" = generated)",
+              "required": [],
+              "title": "logbackXml",
+              "type": "string"
+            },
+            "productionConf": {
+              "default": "",
+              "description": "Raw production.conf content (\"\" = generated)",
+              "required": [],
+              "title": "productionConf",
+              "type": "string"
+            }
+          },
+          "required": [
+            "configXml",
+            "productionConf",
+            "logbackXml"
+          ],
+          "title": "configFiles",
+          "type": "object"
+        },
+        "connector": {
+          "additionalProperties": false,
+          "properties": {
+            "broker": {
+              "additionalProperties": false,
+              "properties": {
+                "baseUrl": {
+                  "default": "",
+                  "description": "Broker base URL (\"\" = the in-chart forward proxy when enabled)",
+                  "required": [],
+                  "title": "baseUrl",
+                  "type": "string"
+                },
+                "updatePeriodMinutes": {
+                  "default": 30,
+                  "description": "Minutes between peer list refreshes (0 = fetch once at boot)",
+                  "required": [],
+                  "title": "updatePeriodMinutes",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "baseUrl",
+                "updatePeriodMinutes"
+              ],
+              "title": "broker",
+              "type": "object"
+            },
+            "peers": {
+              "description": "Peers for connector.type=peer2peer: {id, name, baseUrl} entries",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "peers",
+              "type": "array"
+            },
+            "timeoutSeconds": {
+              "default": "",
+              "description": "Request timeout in seconds (\"\" = the application default of 10)",
+              "required": [],
+              "title": "timeoutSeconds",
+              "type": "string"
+            },
+            "type": {
+              "default": "broker",
+              "description": "Peer topology: broker (hub and spoke, the DNPM default) or peer2peer",
+              "required": [],
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "broker",
+            "timeoutSeconds",
+            "peers"
+          ],
+          "title": "connector",
+          "type": "object"
+        },
+        "containerSecurityContext": {
+          "additionalProperties": true,
+          "description": "Container security context. readOnlyRootFilesystem defaults to false:\nwhether the api-gateway image tolerates a read-only root is an open\ndesign item, to be settled against the real image (DESIGN.md open item 3)",
+          "properties": {
+            "allowPrivilegeEscalation": {
+              "default": false,
+              "required": [],
+              "title": "allowPrivilegeEscalation",
+              "type": "boolean"
+            },
+            "capabilities": {
+              "additionalProperties": false,
+              "properties": {
+                "drop": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "required": [],
+                        "type": "string"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "required": [],
+                  "title": "drop",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "drop"
+              ],
+              "title": "capabilities",
+              "type": "object"
+            },
+            "enabled": {
+              "default": true,
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "readOnlyRootFilesystem": {
+              "default": false,
+              "required": [],
+              "title": "readOnlyRootFilesystem",
+              "type": "boolean"
+            },
+            "runAsNonRoot": {
+              "default": true,
+              "required": [],
+              "title": "runAsNonRoot",
+              "type": "boolean"
+            },
+            "seccompProfile": {
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "default": "RuntimeDefault",
+                  "required": [],
+                  "title": "type",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "title": "seccompProfile",
+              "type": "object"
+            }
+          },
+          "required": [
+            "enabled",
+            "runAsNonRoot",
+            "allowPrivilegeEscalation",
+            "capabilities",
+            "seccompProfile",
+            "readOnlyRootFilesystem"
+          ],
+          "title": "containerSecurityContext"
+        },
+        "customLivenessProbe": {
+          "additionalProperties": true,
+          "description": "Custom liveness probe",
+          "required": [],
+          "title": "customLivenessProbe"
+        },
+        "customReadinessProbe": {
+          "additionalProperties": true,
+          "description": "Custom readiness probe",
+          "required": [],
+          "title": "customReadinessProbe"
+        },
+        "customStartupProbe": {
+          "additionalProperties": true,
+          "description": "Custom startup probe overriding the structured one",
+          "required": [],
+          "title": "customStartupProbe"
+        },
+        "diagnosticMode": {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "description": "Args overriding the container's args in diagnostic mode",
+              "items": {
+                "anyOf": [
+                  {
+                    "required": [],
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "required": [],
+              "title": "args",
+              "type": "array"
+            },
+            "command": {
+              "description": "Command overriding the container's command in diagnostic mode",
+              "items": {
+                "anyOf": [
+                  {
+                    "required": [],
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "required": [],
+              "title": "command",
+              "type": "array"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Start the container with a sleep command and disable probes (debugging)",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "command",
+            "args"
+          ],
+          "title": "diagnosticMode",
+          "type": "object"
+        },
+        "disableRestartOnChanges": {
+          "default": false,
+          "description": "Skip the rolling restart when the config or the secrets change",
+          "required": [],
+          "title": "disableRestartOnChanges",
+          "type": "boolean"
+        },
+        "existingConfigMap": {
+          "default": "",
+          "description": "Existing ConfigMap providing all three files, replacing the generated one",
+          "required": [],
+          "title": "existingConfigMap",
+          "type": "string"
+        },
+        "extraEnvVars": {
+          "description": "Extra environment variables for the backend container",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "extraEnvVars",
+          "type": "array"
+        },
+        "extraEnvVarsCM": {
+          "default": "",
+          "description": "Extra ConfigMap with environment variables (tpl-rendered name)",
+          "required": [],
+          "title": "extraEnvVarsCM",
+          "type": "string"
+        },
+        "extraEnvVarsSecret": {
+          "default": "",
+          "description": "Extra Secret with environment variables (tpl-rendered name)",
+          "required": [],
+          "title": "extraEnvVarsSecret",
+          "type": "string"
+        },
+        "extraVolumeMounts": {
+          "description": "Extra volume mounts (tpl-rendered)",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "extraVolumeMounts",
+          "type": "array"
+        },
+        "extraVolumes": {
+          "description": "Extra volumes (tpl-rendered)",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "extraVolumes",
+          "type": "array"
+        },
+        "federatedQueryUseCases": {
+          "description": "Use cases with federated queries enabled, e.g. [\"MTB\", \"RD\"]",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "federatedQueryUseCases",
+          "type": "array"
+        },
+        "hgnc": {
+          "additionalProperties": false,
+          "properties": {
+            "genesetUrl": {
+              "default": "",
+              "description": "URL of the HGNC complete gene set (\"\" = the broker proxy when enabled,\notherwise the official HUGO URL)",
+              "required": [],
+              "title": "genesetUrl",
+              "type": "string"
+            }
+          },
+          "required": [
+            "genesetUrl"
+          ],
+          "title": "hgnc",
+          "type": "object"
+        },
+        "hostAliases": {
+          "description": "Pod host aliases",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "hostAliases",
+          "type": "array"
+        },
+        "image": {
+          "additionalProperties": false,
+          "properties": {
+            "pullPolicy": {
+              "default": "IfNotPresent",
+              "description": "Backend image pull policy",
+              "required": [],
+              "title": "pullPolicy",
+              "type": "string"
+            },
+            "registry": {
+              "default": "ghcr.io",
+              "description": "Backend image registry",
+              "required": [],
+              "title": "registry",
+              "type": "string"
+            },
+            "repository": {
+              "default": "dnpm-dip/api-gateway",
+              "description": "Backend image repository",
+              "required": [],
+              "title": "repository",
+              "type": "string"
+            },
+            "tag": {
+              "default": "1.3.2",
+              "description": "Backend image tag",
+              "required": [],
+              "title": "tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "registry",
+            "repository",
+            "tag",
+            "pullPolicy"
+          ],
+          "title": "image",
+          "type": "object"
+        },
+        "initContainers": {
+          "description": "Init containers (tpl-rendered)",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "initContainers",
+          "type": "array"
+        },
+        "lifecycleHooks": {
+          "additionalProperties": true,
+          "description": "Container lifecycle hooks",
+          "required": [],
+          "title": "lifecycleHooks"
+        },
+        "livenessProbe": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": true,
+              "description": "Enable the liveness probe (GET /peer2peer/status, the image's own healthcheck)",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "failureThreshold": {
+              "default": 3,
+              "required": [],
+              "title": "failureThreshold",
+              "type": "integer"
+            },
+            "initialDelaySeconds": {
+              "default": 0,
+              "required": [],
+              "title": "initialDelaySeconds",
+              "type": "integer"
+            },
+            "periodSeconds": {
+              "default": 30,
+              "required": [],
+              "title": "periodSeconds",
+              "type": "integer"
+            },
+            "successThreshold": {
+              "default": 1,
+              "required": [],
+              "title": "successThreshold",
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "default": 5,
+              "required": [],
+              "title": "timeoutSeconds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "initialDelaySeconds",
+            "periodSeconds",
+            "timeoutSeconds",
+            "failureThreshold",
+            "successThreshold"
+          ],
+          "title": "livenessProbe",
+          "type": "object"
+        },
+        "logging": {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "description": "Also write a rolling log file into the data volume. Off by default:\nin Kubernetes the console appender is what a log collector reads",
+                  "required": [],
+                  "title": "enabled",
+                  "type": "boolean"
+                },
+                "maxHistory": {
+                  "default": 30,
+                  "description": "Days of rolled files to keep",
+                  "required": [],
+                  "title": "maxHistory",
+                  "type": "integer"
+                },
+                "totalSizeCap": {
+                  "default": "3GB",
+                  "description": "Total size cap for rolled files",
+                  "required": [],
+                  "title": "totalSizeCap",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "enabled",
+                "maxHistory",
+                "totalSizeCap"
+              ],
+              "title": "file",
+              "type": "object"
+            },
+            "level": {
+              "default": "INFO",
+              "description": "Root log level",
+              "required": [],
+              "title": "level",
+              "type": "string"
+            }
+          },
+          "required": [
+            "level",
+            "file"
+          ],
+          "title": "logging",
+          "type": "object"
+        },
+        "networkPolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "allowExternal": {
+              "default": true,
+              "description": "Allow ingress from anywhere. When false, only the release's portal\npods and the configured selectors may connect",
+              "required": [],
+              "title": "allowExternal",
+              "type": "boolean"
+            },
+            "allowExternalEgress": {
+              "default": true,
+              "description": "Allow all egress",
+              "required": [],
+              "title": "allowExternalEgress",
+              "type": "boolean"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Create a NetworkPolicy for the backend",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "extraEgress": {
+              "description": "Extra egress rules",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraEgress",
+              "type": "array"
+            },
+            "extraIngress": {
+              "description": "Extra ingress rules",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraIngress",
+              "type": "array"
+            },
+            "ingressNSMatchLabels": {
+              "additionalProperties": true,
+              "description": "Namespace labels allowed to connect when allowExternal is false",
+              "required": [],
+              "title": "ingressNSMatchLabels"
+            },
+            "ingressPodMatchLabels": {
+              "additionalProperties": true,
+              "description": "Pod labels allowed to connect when allowExternal is false",
+              "required": [],
+              "title": "ingressPodMatchLabels"
+            }
+          },
+          "required": [
+            "enabled",
+            "allowExternal",
+            "allowExternalEgress",
+            "extraIngress",
+            "extraEgress"
+          ],
+          "title": "networkPolicy",
+          "type": "object"
+        },
+        "nodeSelector": {
+          "additionalProperties": true,
+          "description": "Node selector",
+          "required": [],
+          "title": "nodeSelector"
+        },
+        "pdb": {
+          "additionalProperties": false,
+          "properties": {
+            "create": {
+              "default": false,
+              "description": "Create a PodDisruptionBudget for the backend",
+              "required": [],
+              "title": "create",
+              "type": "boolean"
+            },
+            "maxUnavailable": {
+              "default": "",
+              "description": "Maximum unavailable pods (defaults to 1 when both are empty)",
+              "required": [],
+              "title": "maxUnavailable",
+              "type": "string"
+            },
+            "minAvailable": {
+              "default": "",
+              "description": "Minimum available pods",
+              "required": [],
+              "title": "minAvailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "create",
+            "minAvailable",
+            "maxUnavailable"
+          ],
+          "title": "pdb",
+          "type": "object"
+        },
+        "persistence": {
+          "additionalProperties": false,
+          "properties": {
+            "accessModes": {
+              "description": "Access modes",
+              "items": {
+                "anyOf": [
+                  {
+                    "required": [],
+                    "type": "string"
+                  }
+                ],
+                "required": []
+              },
+              "required": [],
+              "title": "accessModes",
+              "type": "array"
+            },
+            "acknowledgeEphemeral": {
+              "default": false,
+              "description": "Run without a volume, accepting data loss on every restart",
+              "required": [],
+              "title": "acknowledgeEphemeral",
+              "type": "boolean"
+            },
+            "enabled": {
+              "default": true,
+              "description": "Persist /dnpm_data on a PersistentVolumeClaim",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "existingClaim": {
+              "default": "",
+              "description": "Use an existing claim instead of creating one",
+              "required": [],
+              "title": "existingClaim",
+              "type": "string"
+            },
+            "size": {
+              "default": "10Gi",
+              "description": "Volume size",
+              "required": [],
+              "title": "size",
+              "type": "string"
+            },
+            "storageClass": {
+              "default": "",
+              "description": "Storage class (\"\" = cluster default)",
+              "required": [],
+              "title": "storageClass",
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled",
+            "size",
+            "storageClass",
+            "accessModes",
+            "existingClaim",
+            "acknowledgeEphemeral"
+          ],
+          "title": "persistence",
+          "type": "object"
+        },
+        "play": {
+          "additionalProperties": false,
+          "properties": {
+            "allowedHosts": {
+              "description": "Allowed Host headers ([] = the filter stays disabled, as behind a proxy)",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "allowedHosts",
+              "type": "array"
+            },
+            "maxMemoryBuffer": {
+              "default": "2MB",
+              "description": "Maximum in-memory request buffer (raise it for large ETL uploads)",
+              "required": [],
+              "title": "maxMemoryBuffer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "maxMemoryBuffer",
+            "allowedHosts"
+          ],
+          "title": "play",
+          "type": "object"
+        },
+        "podAnnotations": {
+          "additionalProperties": true,
+          "description": "Pod annotations (tpl-rendered)",
+          "required": [],
+          "title": "podAnnotations"
+        },
+        "podAntiAffinityPreset": {
+          "default": "soft",
+          "description": "Pod anti-affinity preset: soft, hard or \"\"",
+          "required": [],
+          "title": "podAntiAffinityPreset",
+          "type": "string"
+        },
+        "podLabels": {
+          "additionalProperties": true,
+          "description": "Pod labels (tpl-rendered)",
+          "required": [],
+          "title": "podLabels"
+        },
+        "podSecurityContext": {
+          "additionalProperties": true,
+          "description": "Pod security context",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "fsGroup": {
+              "default": 1000,
+              "required": [],
+              "title": "fsGroup",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "fsGroup"
+          ],
+          "title": "podSecurityContext"
+        },
+        "priorityClassName": {
+          "default": "",
+          "description": "Priority class name",
+          "required": [],
+          "title": "priorityClassName",
+          "type": "string"
+        },
+        "publicUrl": {
+          "default": "",
+          "description": "Public API URL (\"\" = \u003cglobal.dnpm.hostname\u003e/api). Must match what the\nbroker knows about this site",
+          "required": [],
+          "title": "publicUrl",
+          "type": "string"
+        },
+        "randomData": {
+          "additionalProperties": false,
+          "properties": {
+            "mtb": {
+              "default": -1,
+              "description": "Generate N random Molecular Tumor Board records in memory (-1 = off)",
+              "required": [],
+              "title": "mtb",
+              "type": "integer"
+            },
+            "rd": {
+              "default": -1,
+              "description": "Generate N random Rare Disease records in memory (-1 = off)",
+              "required": [],
+              "title": "rd",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rd",
+            "mtb"
+          ],
+          "title": "randomData",
+          "type": "object"
+        },
+        "readinessProbe": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": true,
+              "description": "Enable the readiness probe (GET /peer2peer/status, the image's own healthcheck)",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "failureThreshold": {
+              "default": 3,
+              "required": [],
+              "title": "failureThreshold",
+              "type": "integer"
+            },
+            "initialDelaySeconds": {
+              "default": 0,
+              "required": [],
+              "title": "initialDelaySeconds",
+              "type": "integer"
+            },
+            "periodSeconds": {
+              "default": 10,
+              "required": [],
+              "title": "periodSeconds",
+              "type": "integer"
+            },
+            "successThreshold": {
+              "default": 1,
+              "required": [],
+              "title": "successThreshold",
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "default": 5,
+              "required": [],
+              "title": "timeoutSeconds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "initialDelaySeconds",
+            "periodSeconds",
+            "timeoutSeconds",
+            "failureThreshold",
+            "successThreshold"
+          ],
+          "title": "readinessProbe",
+          "type": "object"
+        },
+        "replicaCount": {
+          "default": 1,
+          "description": "Number of backend replicas. Only 1 is supported: the node keeps\nrecords, logs and the HGNC gene set on a ReadWriteOnce volume",
+          "required": [],
+          "title": "replicaCount",
+          "type": "integer"
+        },
+        "resources": {
+          "additionalProperties": true,
+          "description": "Backend container resources",
+          "properties": {
+            "limits": {
+              "additionalProperties": true,
+              "properties": {
+                "memory": {
+                  "default": "2Gi",
+                  "required": [],
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "memory"
+              ],
+              "title": "limits"
+            },
+            "requests": {
+              "additionalProperties": true,
+              "properties": {
+                "cpu": {
+                  "default": "250m",
+                  "required": [],
+                  "title": "cpu",
+                  "type": "string"
+                },
+                "memory": {
+                  "default": "512Mi",
+                  "required": [],
+                  "title": "memory",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "title": "requests"
+            }
+          },
+          "required": [],
+          "title": "resources"
+        },
+        "service": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": true,
+              "description": "Service annotations (tpl-rendered)",
+              "required": [],
+              "title": "annotations"
+            },
+            "clusterIP": {
+              "default": "",
+              "description": "Static cluster IP",
+              "required": [],
+              "title": "clusterIP",
+              "type": "string"
+            },
+            "externalTrafficPolicy": {
+              "default": "Cluster",
+              "description": "External traffic policy",
+              "required": [],
+              "title": "externalTrafficPolicy",
+              "type": "string"
+            },
+            "extraPorts": {
+              "description": "Extra service ports",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "extraPorts",
+              "type": "array"
+            },
+            "loadBalancerIP": {
+              "default": "",
+              "description": "LoadBalancer IP",
+              "required": [],
+              "title": "loadBalancerIP",
+              "type": "string"
+            },
+            "loadBalancerSourceRanges": {
+              "description": "LoadBalancer source ranges",
+              "items": {
+                "required": []
+              },
+              "required": [],
+              "title": "loadBalancerSourceRanges",
+              "type": "array"
+            },
+            "nodePorts": {
+              "additionalProperties": false,
+              "properties": {
+                "http": {
+                  "default": "",
+                  "description": "Node port (\"\" = auto-assign)",
+                  "required": [],
+                  "title": "http",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "http"
+              ],
+              "title": "nodePorts",
+              "type": "object"
+            },
+            "ports": {
+              "additionalProperties": false,
+              "properties": {
+                "http": {
+                  "default": 9000,
+                  "description": "Service HTTP port (the container port is fixed at 9000)",
+                  "required": [],
+                  "title": "http",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "http"
+              ],
+              "title": "ports",
+              "type": "object"
+            },
+            "sessionAffinity": {
+              "default": "None",
+              "description": "Session affinity",
+              "required": [],
+              "title": "sessionAffinity",
+              "type": "string"
+            },
+            "sessionAffinityConfig": {
+              "additionalProperties": true,
+              "description": "Session affinity config",
+              "required": [],
+              "title": "sessionAffinityConfig"
+            },
+            "type": {
+              "default": "ClusterIP",
+              "description": "Service type",
+              "required": [],
+              "title": "type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ports",
+            "nodePorts",
+            "clusterIP",
+            "loadBalancerIP",
+            "loadBalancerSourceRanges",
+            "externalTrafficPolicy",
+            "sessionAffinity",
+            "extraPorts"
+          ],
+          "title": "service",
+          "type": "object"
+        },
+        "sidecars": {
+          "description": "Sidecar containers (tpl-rendered)",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "sidecars",
+          "type": "array"
+        },
+        "startupProbe": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": true,
+              "description": "Enable the startup probe. JVM boot, catalog loading and the first\nHGNC gene-set fetch all happen before the first response",
+              "required": [],
+              "title": "enabled",
+              "type": "boolean"
+            },
+            "failureThreshold": {
+              "default": 60,
+              "required": [],
+              "title": "failureThreshold",
+              "type": "integer"
+            },
+            "initialDelaySeconds": {
+              "default": 5,
+              "required": [],
+              "title": "initialDelaySeconds",
+              "type": "integer"
+            },
+            "periodSeconds": {
+              "default": 5,
+              "required": [],
+              "title": "periodSeconds",
+              "type": "integer"
+            },
+            "successThreshold": {
+              "default": 1,
+              "required": [],
+              "title": "successThreshold",
+              "type": "integer"
+            },
+            "timeoutSeconds": {
+              "default": 5,
+              "required": [],
+              "title": "timeoutSeconds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "enabled",
+            "initialDelaySeconds",
+            "periodSeconds",
+            "timeoutSeconds",
+            "failureThreshold",
+            "successThreshold"
+          ],
+          "title": "startupProbe",
+          "type": "object"
+        },
+        "terminationGracePeriodSeconds": {
+          "default": 30,
+          "description": "Pod termination grace period",
+          "required": [],
+          "title": "terminationGracePeriodSeconds",
+          "type": "integer"
+        },
+        "timezone": {
+          "default": "Europe/Berlin",
+          "description": "Timezone for the backend's LocalDateTime values",
+          "required": [],
+          "title": "timezone",
+          "type": "string"
+        },
+        "tolerations": {
+          "description": "Tolerations",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "tolerations",
+          "type": "array"
+        },
+        "topologySpreadConstraints": {
+          "description": "Topology spread constraints (a missing labelSelector is filled with the pod's selector labels)",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "topologySpreadConstraints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "replicaCount",
+        "publicUrl",
+        "timezone",
+        "randomData",
+        "federatedQueryUseCases",
+        "hgnc",
+        "connector",
+        "play",
+        "logging",
+        "configFiles",
+        "existingConfigMap",
+        "image",
+        "persistence",
+        "disableRestartOnChanges",
+        "command",
+        "args",
+        "extraEnvVars",
+        "extraEnvVarsCM",
+        "extraEnvVarsSecret",
+        "extraVolumes",
+        "extraVolumeMounts",
+        "initContainers",
+        "sidecars",
+        "hostAliases",
+        "terminationGracePeriodSeconds",
+        "startupProbe",
+        "livenessProbe",
+        "readinessProbe",
+        "tolerations",
+        "podAntiAffinityPreset",
+        "topologySpreadConstraints",
+        "priorityClassName",
+        "service",
+        "pdb",
+        "networkPolicy",
+        "diagnosticMode"
+      ],
+      "title": "backend",
+      "type": "object"
+    },
+    "brokerProxy": {
+      "additionalProperties": false,
+      "description": "#",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Deploy the in-chart broker forward proxy. Task 11 owns the rest of\nthis section (image, TLS, ports)",
+          "required": [],
+          "title": "enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "brokerProxy",
+      "type": "object"
+    },
+    "commonAnnotations": {
+      "additionalProperties": true,
+      "description": "Annotations added to every rendered object",
+      "required": [],
+      "title": "commonAnnotations"
+    },
+    "commonLabels": {
+      "additionalProperties": true,
+      "description": "Labels added to every rendered object",
+      "required": [],
+      "title": "commonLabels"
+    },
+    "externalAuthup": {
+      "additionalProperties": false,
+      "description": "#",
+      "properties": {
+        "clientId": {
+          "default": "system",
+          "description": "OAuth2 client the backend authenticates as",
+          "required": [],
+          "title": "clientId",
+          "type": "string"
+        },
+        "existingSecret": {
+          "default": "",
+          "description": "Existing Secret holding the client secret (\"\" = the shared auth Secret)",
+          "required": [],
+          "title": "existingSecret",
+          "type": "string"
+        },
+        "existingSecretKey": {
+          "default": "system-client-secret",
+          "description": "Key inside that Secret",
+          "required": [],
+          "title": "existingSecretKey",
+          "type": "string"
+        },
+        "internalUrl": {
+          "default": "",
+          "description": "In-cluster Authup URL for the backend and the portal's SSR side. \"\" =\nderived from the subchart's own Service when authup.enabled=true, or\nfrom externalAuthup.url (falling back to the derived public URL) when\nauthup.enabled=false and no in-cluster address is reachable otherwise.",
+          "required": [],
+          "title": "internalUrl",
+          "type": "string"
+        },
+        "url": {
+          "default": "",
+          "description": "Browser-facing Authup URL when authup.enabled=false (tpl-rendered)",
+          "required": [],
+          "title": "url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "internalUrl",
+        "clientId",
+        "existingSecret",
+        "existingSecretKey"
+      ],
+      "title": "externalAuthup",
+      "type": "object"
+    },
+    "extraDeploy": {
+      "description": "Extra objects to deploy alongside the release (tpl-rendered)",
+      "items": {
+        "required": []
+      },
+      "required": [],
+      "title": "extraDeploy",
+      "type": "array"
+    },
+    "fullnameOverride": {
+      "default": "",
+      "description": "Override the fully qualified release name",
+      "required": [],
+      "title": "fullnameOverride",
+      "type": "string"
+    },
+    "global": {
+      "additionalProperties": true,
+      "description": "Global values shared with subcharts",
+      "properties": {
+        "defaultStorageClass": {
+          "default": "",
+          "description": "Global default storage class for persistent volumes. Named to match\nthe Authup subchart's own global.defaultStorageClass so setting it here\nalso applies to Authup's built-in PostgreSQL/MySQL/Valkey PVCs.",
+          "required": [],
+          "title": "defaultStorageClass",
+          "type": "string"
+        },
+        "dnpm": {
+          "additionalProperties": false,
+          "description": "Cross-chart DNPM:DIP settings, read by this chart's own URL derivation\n(backend/portal) and by the Authup wiring below. Must live under global:\nHelm only shares global values with subcharts, and the Authup subchart's\nserver.publicUrl/trustedOrigins/ingress.hostname below are tpl-rendered\nin ITS OWN context, so they can only see this data if it arrives via\nglobal. Requires authup/helm \u003e= 0.2.2: 0.2.0 and 0.2.1 shipped a closed\n(additionalProperties: false) global schema node that rejected this key\noutright, aborting the render the moment authup.enabled=true.",
+          "properties": {
+            "auth": {
+              "additionalProperties": false,
+              "properties": {
+                "secretName": {
+                  "default": "{{ .Release.Name }}-dnpm-auth",
+                  "description": "Name of the Secret holding the Authup admin password and system\nclient secret. Rendered as a template on both sides: this chart creates\nit, the Authup subchart reads it through authup.auth.existingSecret.\nOverriding it here means overriding authup.auth.existingSecret too.",
+                  "required": [],
+                  "title": "secretName",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "secretName"
+              ],
+              "title": "auth",
+              "type": "object"
+            },
+            "hostname": {
+              "default": "",
+              "description": "Public hostname of the node, shared by every route (\"\" = no ingress)",
+              "required": [],
+              "title": "hostname",
+              "type": "string"
+            },
+            "tls": {
+              "default": false,
+              "description": "Serve the public hostname over https",
+              "required": [],
+              "title": "tls",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hostname",
+            "tls",
+            "auth"
+          ],
+          "title": "dnpm",
+          "type": "object"
+        },
+        "imagePullSecrets": {
+          "description": "Global image pull secrets",
+          "items": {
+            "required": []
+          },
+          "required": [],
+          "title": "imagePullSecrets",
+          "type": "array"
+        },
+        "imageRegistry": {
+          "default": "",
+          "description": "Global image registry override",
+          "required": [],
+          "title": "imageRegistry",
+          "type": "string"
+        }
+      },
+      "required": [
+        "imageRegistry",
+        "imagePullSecrets",
+        "defaultStorageClass",
+        "dnpm"
+      ],
+      "title": "global"
+    },
+    "nameOverride": {
+      "default": "",
+      "description": "Override the chart name",
+      "required": [],
+      "title": "nameOverride",
+      "type": "string"
+    },
+    "namespaceOverride": {
+      "default": "",
+      "description": "Override the release namespace",
+      "required": [],
+      "title": "namespaceOverride",
+      "type": "string"
+    },
+    "portal": {
+      "additionalProperties": false,
+      "description": "#",
+      "properties": {
+        "publicUrl": {
+          "default": "",
+          "description": "Browser-facing base URL of the portal. Empty derives it from\nglobal.dnpm.hostname and global.dnpm.tls (\u003cpublicBaseUrl\u003e/).",
+          "required": [],
+          "title": "publicUrl",
+          "type": "string"
+        }
+      },
+      "required": [
+        "publicUrl"
+      ],
+      "title": "portal",
+      "type": "object"
+    },
+    "serviceAccount": {
+      "additionalProperties": false,
+      "description": "#",
+      "properties": {
+        "annotations": {
+          "additionalProperties": true,
+          "description": "ServiceAccount annotations",
+          "required": [],
+          "title": "annotations"
+        },
+        "automountServiceAccountToken": {
+          "default": false,
+          "description": "Mount the API token into the pods",
+          "required": [],
+          "title": "automountServiceAccountToken",
+          "type": "boolean"
+        },
+        "create": {
+          "default": true,
+          "description": "Create a ServiceAccount for the workloads",
+          "required": [],
+          "title": "create",
+          "type": "boolean"
+        },
+        "name": {
+          "default": "",
+          "description": "ServiceAccount name (\"\" = generated from the release name)",
+          "required": [],
+          "title": "name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "create",
+        "name",
+        "automountServiceAccountToken"
+      ],
+      "title": "serviceAccount",
+      "type": "object"
+    },
+    "site": {
+      "additionalProperties": false,
+      "description": "#",
+      "properties": {
+        "id": {
+          "default": "",
+          "description": "Site identifier as registered with the DNPM broker, e.g. \"UKT\"",
+          "required": [],
+          "title": "id",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "Human readable site name, e.g. \"Tuebingen\"",
+          "required": [],
+          "title": "name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "site",
+      "type": "object"
+    }
+  },
+  "required": [
+    "nameOverride",
+    "fullnameOverride",
+    "namespaceOverride",
+    "extraDeploy",
+    "site",
+    "backend",
+    "portal",
+    "brokerProxy",
+    "externalAuthup",
+    "auth",
+    "serviceAccount"
+  ],
+  "type": "object"
+}

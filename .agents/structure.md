@@ -13,75 +13,91 @@ dnpm-dip/helm
 ├── .release-please-manifest.json
 ├── renovate.json                # helm-values + helmv3 + github-actions managers, conventional commits
 ├── scripts/check-values-coverage.py   # .Values.* path audit (see architecture.md)
+├── CONTRIBUTING.md
+├── LICENSE                      # MIT
+├── README.md                    # repo-level: install one-liners, links to the chart README and DESIGN.md
 ├── .github/
 │   ├── configs/{ct.yaml, lintconf.yaml}
 │   └── workflows/{lint-test.yaml, release.yaml}
 └── charts/dnpm-dip/
-    ├── Chart.yaml               # version owned by release-please; appVersion tracks the api-gateway release
-    ├── Chart.lock + charts/authup-*.tgz   # vendored Authup subchart (fetched by `make deps`)
-    ├── values.yaml               # single source: "# --" helm-docs comments + "# @schema" blocks
-    ├── values.schema.json        # GENERATED (dadav/helm-schema) - not yet generated in this repo
-    ├── README.md                 # GENERATED (helm-docs) - not yet generated in this repo
-    ├── ci/                       # ct install scenario matrix, one install per *-values.yaml (not built yet)
+    ├── Chart.yaml                # version owned by release-please; appVersion tracks the api-gateway release;
+    │                              # one dependency (authup, oci://ghcr.io/authup/helm, condition: authup.enabled)
+    ├── Chart.lock + charts/authup-*.tgz   # vendored Authup subchart (fetched by `make deps`, gitignored .tgz)
+    ├── values.yaml                # single source: "# --" helm-docs comments + "# @schema" blocks
+    ├── values.schema.json         # GENERATED (dadav/helm-schema)
+    ├── README.md                  # GENERATED (helm-docs); no README.md.gotmpl yet, so this is helm-docs' bare default output
+    ├── ci/                        # ct install scenario matrix - NOT BUILT YET (plan Task 13)
     └── templates/
-        ├── _helpers.tpl          # names, labels, images, tplvalues, affinity, securityContext, storage class
-        ├── _secrets.tpl          # lookup-or-generate raw secret values + the shared auth Secret's name
-        ├── _urls.tpl             # publicUrl/apiUrl/portalUrl/authup-url derivation + scheme asserts
-        ├── _authup.tpl           # Authup subchart wiring: enabled?, in-cluster URL, client id/secret lookup
-        ├── _backend-env.tpl      # backend configEnv map, secretEnv list, config/data volumes + volumeMounts
-        ├── validations.yaml      # render-nothing fail-fast guards (cross-field rules)
-        ├── secret.yaml           # chart-owned shared auth Secret (Authup admin password, system client secret, Play application secret)
-        ├── serviceaccount.yaml   # one SA shared by every workload
-        ├── extra-list.yaml       # extraDeploy passthrough
-        ├── NOTES.txt             # not built yet (Task 14 in the plan)
-        └── backend/              # api-gateway: deployment, service, pvc, pdb, networkpolicy,
-                                   # configmap-config (config.xml/production.conf/logback.xml),
-                                   # configmap-env
-        # portal/, broker-proxy/, polling/ template directories: not built yet
+        ├── _helpers.tpl           # names, labels, images, tplvalues, affinity, securityContext, storage class
+        ├── _secrets.tpl           # lookup-or-generate raw secret values + the shared auth Secret's name
+        ├── _urls.tpl              # publicUrl/apiUrl/portalUrl/authup-url derivation + scheme asserts
+        ├── _authup.tpl            # Authup subchart wiring: enabled?, in-cluster URL, client id/secret lookup
+        ├── _backend-env.tpl       # backend configEnv map, secretEnv list, config/data volumes + volumeMounts
+        ├── validations.yaml       # render-nothing fail-fast guards (cross-field rules)
+        ├── secret.yaml            # chart-owned shared auth Secret (Authup admin password, system client secret, Play application secret)
+        ├── serviceaccount.yaml    # one SA shared by every workload
+        ├── extra-list.yaml        # extraDeploy passthrough
+        ├── NOTES.txt              # NOT BUILT YET (plan Task 13)
+        └── backend/               # api-gateway: deployment, service, pvc, pdb, networkpolicy,
+                                    # configmap-config (config.xml/production.conf/logback.xml, + dnpm.xmlEscape),
+                                    # configmap-env
+        # portal/, broker-proxy/, polling/ template directories: NOT BUILT YET (plan Tasks 9-12)
 ```
+
+This chart is mid-construction: Tasks 1-8 of `.agents/plans/001-initial-chart.md`
+are done (skeleton, URL derivation, the shared auth Secret, the Authup
+subchart wiring, backend config files, backend environment, backend
+workload). Tasks 9-15 (portal, routing, broker forward proxy, polling
+module, NOTES/ci matrix/agent docs, first push) are not. See the Plans
+section of `AGENTS.md` before assuming any of the "not built yet" markers
+above are stale - update them as each task lands.
 
 ## One chart, one node
 
-`charts/dnpm-dip` installs a complete DNPM:DIP site as a unit: backend, an
-optional portal, an optional broker forward proxy, an optional polling
+`charts/dnpm-dip` installs a complete DNPM:DIP site as a unit: the backend,
+an optional portal, an optional broker forward proxy, an optional polling
 module, and a conditional Authup dependency for the IdP. A site's components
 are configured almost entirely from each other's URLs (see
 `architecture.md`'s URL-derivation invariant), so this chart does not split
 them across separate charts the way it might for an unrelated set of
-services - splitting would export that wiring to the operator.
+services - splitting would export that wiring to the operator. `DESIGN.md`
+§2 leaves room for a future `charts/central-data-node` (a separate JVM
+workload with its own deployment repo, `/opt/projects/dnpm/central-data-node`)
+once this chart's own `charts/` layout has more than one entry.
 
 ## Per-component template directories
 
 Each workload gets its own `templates/<component>/` directory with a
 near-duplicate Deployment/Service/PDB/NetworkPolicy skeleton, mirroring
-`authup/helm`'s `server/` / `ui/` split. This duplication is deliberate: the
-DRY role-loop is a known dead end (authentik built it and reverted it, their
-PR #163). A future portal/broker-proxy/polling addition follows the same
-skeleton `backend/` already establishes, not a shared loop.
+`authup/helm`'s `server/` / `admin-console/` split. This duplication is
+deliberate: the DRY role-loop is a known dead end (authentik built it and
+reverted it, their PR #163). A future portal/broker-proxy/polling addition
+follows the same skeleton `backend/` already establishes, not a shared loop.
 
 Only the backend is stateful (`/dnpm_data` on a ReadWriteOnce
-PersistentVolumeClaim, `strategy: Recreate`, `replicaCount` hard-capped at 1
-by `validations.yaml`). Every other workload is expected to scale freely
-once built.
+PersistentVolumeClaim, `strategy: Recreate` hardcoded in `deployment.yaml`,
+`backend.replicaCount` hard-capped at 1 by `validations.yaml`). Every other
+workload is expected to scale freely once built.
 
 ## Built-in backing services
 
 Unlike `authup/helm` (which vendors minimal PostgreSQL/MySQL/Valkey
 StatefulSets), this chart has no first-party backing-service workloads of
-its own: the backend keeps its state on its own PVC, and the only external
+its own: the backend keeps its state on its own PVC, and the only stateful
 dependency is Authup, which brings its own optional built-in PostgreSQL as
 part of the subchart. There is no built-in database or cache to vendor here.
 
 ## Cross-chart values
 
 `global.dnpm.*` is the only channel this chart and the Authup subchart share
-(Helm only propagates `global` into a subchart's own render context). It
-carries the one hostname (`global.dnpm.hostname` / `global.dnpm.tls`) every
-route derives from, plus the shared auth Secret's name
-(`global.dnpm.auth.secretName`). `global.defaultStorageClass` (not
-`global.dnpm.defaultStorageClass`) is named to match Authup's own
-`global.defaultStorageClass` key, so setting it once applies to both this
-chart's backend PVC and Authup's built-in PostgreSQL PVC.
+(Helm only propagates `global` into a subchart's own render context - see
+`architecture.md` rule 9). It carries the one hostname
+(`global.dnpm.hostname` / `global.dnpm.tls`) every route derives from, plus
+the shared auth Secret's name (`global.dnpm.auth.secretName`).
+`global.defaultStorageClass` (not `global.dnpm.defaultStorageClass`) is
+named to match Authup's own `global.defaultStorageClass` key, so setting it
+once applies to both this chart's backend PVC and Authup's built-in
+PostgreSQL PVC.
 
 ## Local working state (gitignored)
 

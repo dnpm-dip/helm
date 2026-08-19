@@ -1,47 +1,102 @@
 # authup/helm
 
-Repo: https://github.com/authup/helm. Local checkout:
-`/opt/projects/authup/helm` - READ-ONLY sibling: this chart's skeleton,
-helper shapes and the Authup subchart wiring are ported from it, but it is
-never edited from here. Pinned dependency version `0.2.2` (`Chart.yaml`).
-This chart's own `.agents/*.md` docs are themselves modeled on
-`authup/helm`'s (see that repo's `AGENTS.md` / `.agents/*.md`), since
-`DESIGN.md`'s own goal #6 is "solo-maintainable repo, identical to
-`authup/helm`."
+Repo: https://github.com/authup/helm. Local checkout: `/opt/projects/authup/helm`
+- READ-ONLY sibling: this chart's skeleton, helper shapes and the Authup
+subchart wiring are ported from it, but it is never edited from here. Also a
+live subchart DEPENDENCY of this chart (`Chart.yaml`'s `dependencies:`),
+pinned `oci://ghcr.io/authup/helm` version `0.2.2` (`condition: authup.enabled`).
+This chart's own `.agents/*.md` docs are themselves modeled on `authup/helm`'s
+(see that repo's `AGENTS.md` / `.agents/*.md`), since `DESIGN.md`'s own goal
+#6 is "solo-maintainable repo, identical to `authup/helm`."
+
+## Why `>= 0.2.2` specifically
+
+Confirmed by extracting `charts/dnpm-dip/charts/authup-0.2.2.tgz` and reading
+its `values.schema.json`: the `global` node has `"additionalProperties": true`
+in 0.2.2. `authup/helm`'s own `AGENTS.md`/architecture notes (and this
+chart's `DESIGN.md` §3.5) record that 0.2.0 and 0.2.1 shipped `global` as
+`additionalProperties: false`, which rejects the extra `global.dnpm` key
+outright and aborts the render the instant `authup.enabled` is true. Without
+`global.dnpm.*`, this chart has no channel at all to hand its hostname down
+into the subchart's own `publicUrl`/`trustedOrigins`/`ingress.hostname`
+(Helm only shares `global` values with a subchart's own render context -
+nothing else crosses the boundary). Re-verify this schema fact if the pinned
+version is ever bumped past 0.2.2.
+
+## The still-open root-schema constraint
+
+Also confirmed by reading the extracted 0.2.2 `values.schema.json` directly:
+the chart's ROOT node is `"additionalProperties": false` and its
+`properties` object has NO `enabled` key at all (unlike `global`, this was
+NOT reopened in 0.2.2). `Chart.yaml`'s `condition: authup.enabled` needs an
+`authup.enabled` key to exist in the merged values for the condition to be
+evaluable, but merging one in would validate it against Authup's OWN root
+schema (which subchart values are validated against once the subchart
+actually renders) and fail immediately with "Additional property enabled is
+not allowed".
+
+This chart's workaround: `values.yaml`'s `authup:` block deliberately never
+declares an `enabled:` key at all (see the long comment on that block).
+Helm treats an unresolved condition path as "included" by default, so an
+absent key still means "Authup is deployed" - the same effective default as
+declaring `enabled: true`, without ever handing that key to the subchart's
+schema. Reading it back out (for `_authup.tpl`'s and `validations.yaml`'s own
+"is Authup enabled" checks) goes through `dnpm.authup.enabled` in
+`_authup.tpl`, which uses `index .Values.authup "enabled"` rather than a
+literal `.Values.authup.enabled` dotted reference - both to avoid ever
+merging the key in from this chart's own template evaluation, and because
+`scripts/check-values-coverage.py` only matches a literal dotted chain, so
+the `index` form does not produce a values-coverage false positive for a key
+this chart intentionally never defaults.
+
+Practical consequence for anyone touching this wiring: an explicit
+`--set authup.enabled=true` on the command line re-triggers the exact same
+upstream schema conflict (Helm merges CLI `--set` values the same way),
+because it forces the key to exist. Only `--set authup.enabled=false` is
+safe to pass explicitly; leaving it unset is the only way to get the
+(equivalent) enabled default.
 
 ## What was ported into this chart, and what changed
 
 | `authup/helm` piece | This chart's counterpart | What changed |
 |---|---|---|
-| `templates/_helpers.tpl` (`authup.name`, `.fullname`, `.labels`, `.matchLabels`, `.images.image`, `.images.pullSecrets`, `.podAntiAffinity`, `.securityContext`, `.storageClass`) | `templates/_helpers.tpl` (`dnpm.*` prefix) | `dnpm.affinity` replaces `authup.podAntiAffinity` (same signature shape); `dnpm.podSecurityContext` / `dnpm.containerSecurityContext` are two separate defines instead of authup's one shared `authup.securityContext` - both still take the raw context-free values map directly (`{{ include "dnpm.podSecurityContext" .Values.backend.podSecurityContext }}`), not a dict |
-| `templates/server/deployment.yaml` | `templates/backend/deployment.yaml` | No workload-level `enabled` toggle (backend always renders); `strategy` hardcoded `Recreate` instead of a value; no default `args:` fallback (see `references/dnpm-dip.md`); `diagnosticMode` is per-component (`backend.diagnosticMode`), not chart-root like authup's `.Values.diagnosticMode` |
-| `templates/server/{service,pdb,networkpolicy}.yaml` | `templates/backend/{service,pdb,networkpolicy}.yaml` | Port `3000` → `9000`; `networkpolicy.yaml`'s `allowExternal: false` ingress source is `portal` (this chart's analogous consumer), not authup's hardcoded `admin-console` |
-| `templates/_server-env.tpl` (`authup.server.configEnv` reserved-key `fail`, `authup.server.secretEnv`, `authup.server.volumes`/`volumeMounts`) | `templates/_backend-env.tpl` (`dnpm.backend.configEnv`/`secretEnv`/`volumes`/`volumeMounts`) | Same reserved-key collision-guard pattern, but a `$reservedGuidance` dict (per-key message) instead of authup's flat `$reserved` list (one shared message) - a review finding on this chart required non-generic messages |
-| `values.yaml`'s `server:` chrome block (image, resources, probes, securityContext, nodeSelector, tolerations, affinity, topologySpreadConstraints, priorityClassName, podLabels, podAnnotations, extra*, initContainers, sidecars, lifecycleHooks, hostAliases, terminationGracePeriodSeconds, command, args, service, pdb, networkPolicy) | `values.yaml`'s `backend:` block | Ported verbatim (including the literal `resources` numbers) minus `autoscaling` (never valid for a single-replica RWO workload), `revisionHistoryLimit`, `updateStrategy`, `schedulerName`, `metrics.serviceMonitor` - none of those are in `DESIGN.md` §3.12's per-workload chrome list |
-| `authup.securityContext` defaults (`runAsUser: 0`, `runAsNonRoot: false` - the authup image runs as root for a writable npm cache) | `backend.containerSecurityContext` | NOT copied verbatim: `runAsNonRoot: true`, `readOnlyRootFilesystem: false`. The authup numbers are specific to that image's own root requirement; `DESIGN.md` open item #3 explicitly defers the backend's read-only-root-filesystem question to a real kind-cluster verification, so this chart doesn't assert a UID it hasn't checked |
+| `templates/_helpers.tpl` (`authup.name`, `.fullname`, `.labels`, `.matchLabels`, `.images.image`, `.images.pullSecrets`, `.podAntiAffinity`, `.securityContext`, `.storageClass`) | `templates/_helpers.tpl` (`dnpm.*` prefix) | `dnpm.affinity` replaces `authup.podAntiAffinity` (same signature shape); `dnpm.podSecurityContext` / `dnpm.containerSecurityContext` are two separate defines instead of authup's one shared `authup.securityContext`, both still taking the raw values map directly (`{{ include "dnpm.podSecurityContext" .Values.backend.podSecurityContext }}`), not a dict |
+| `templates/_secrets.tpl` (`authup.secret.rawValue`: lookup-or-generate, `helm.sh/resource-policy: keep`) | `templates/_secrets.tpl` (`dnpm.secret.rawValue`, same signature) | Same lookup-reuse-generate mechanics; consumed by this chart's `secret.yaml` for three keys resolved together in one template (`admin-password`, `system-client-secret`, `application-secret`) instead of authup's own per-secret templates |
+| `templates/server/deployment.yaml` | `templates/backend/deployment.yaml` | No workload-level `enabled` toggle (backend always renders); `strategy` hardcoded `Recreate` instead of a value (authup's server is stateless and uses `RollingUpdate`); no default `args:` fallback; `diagnosticMode` is per-component (`backend.diagnosticMode`), not chart-root like authup's single `.Values.diagnosticMode` |
+| `templates/server/{service,pdb,networkpolicy}.yaml` | `templates/backend/{service,pdb,networkpolicy}.yaml` | Port `3000` -> `9000`; `networkpolicy.yaml`'s `allowExternal: false` ingress source is `portal` (this chart's analogous consumer), not authup's hardcoded `admin-console` |
+| `templates/_server-env.tpl` (`authup.server.configEnv` reserved-key `fail`, `.secretEnv`, `.volumes`/`.volumeMounts`) | `templates/_backend-env.tpl` (`dnpm.backend.configEnv`/`.secretEnv`/`.volumes`/`.volumeMounts`) | Same reserved-key collision-guard pattern (a `backend.config` entry that collides with a first-class env name fails the render), but a `$reservedGuidance` DICT keyed by env name with a per-key message, not authup's flat `$reserved` LIST with one shared message |
+| `values.yaml`'s `server:` chrome block (image, resources, probes, securityContext, nodeSelector, tolerations, affinity, topologySpreadConstraints, priorityClassName, podLabels, podAnnotations, extra*, initContainers, sidecars, lifecycleHooks, hostAliases, terminationGracePeriodSeconds, command, args, service, pdb, networkPolicy) | `values.yaml`'s `backend:` block | Ported near-verbatim (including the literal `resources` numbers) minus `autoscaling` (never valid for a single-replica RWO workload), `revisionHistoryLimit`, `updateStrategy`, `schedulerName`, `metrics.serviceMonitor` |
+| `authup.securityContext` defaults (`runAsUser: 0`, `runAsNonRoot: false` - the authup image needs to run as root for a writable npm cache) | `backend.containerSecurityContext` | NOT copied verbatim: `runAsNonRoot: true`, `readOnlyRootFilesystem: false`. `DESIGN.md` open item #3 explicitly defers whether the api-gateway tolerates a read-only root filesystem to a real kind-cluster check, so this chart doesn't assert a UID it hasn't verified |
+| `templates/validations.yaml` (render-nothing `fail` guards) | `templates/validations.yaml` | Same shape; this chart's guards are DNPM-specific (site identity, connector topology, single-replica backend) plus one authup/helm has no equivalent for at all: comparing `global.dnpm.auth.secretName` against `authup.auth.existingSecret` (see below) |
 
-## authup/helm helper signatures this chart calls directly (subchart context)
+## Cross-chart wiring this chart depends on being tpl-rendered
 
-Values under this chart's `authup:` key are rendered **inside the authup
-subchart's own template context** via Helm's normal subchart mechanism -
-this chart cannot call `authup.*` named templates itself, only set values
-that `authup/helm`'s own templates then consume. The two schema facts that
-matter when changing `authup:` wiring in `values.yaml`:
+Values under this chart's `authup:` key render INSIDE the Authup subchart's
+own template context via Helm's normal subchart mechanism - this chart
+cannot call `authup.*` named templates itself, only set values that
+`authup/helm`'s own templates then consume. Two facts about how `authup/helm`
+consumes those values matter whenever `authup:` wiring in `values.yaml`
+changes:
 
-- `authup/helm`'s **root** `values.schema.json` is `additionalProperties:
-  false` - an `enabled:` key merged in here (which `Chart.yaml`'s
-  `condition: authup.enabled` needs present) fails validation the moment
-  Authup actually renders. This chart works around it by never declaring
-  `authup.enabled` in `values.yaml` at all (see the long comment on that
-  block, and `dnpm.authup.enabled` in `_authup.tpl` reading it via `index`
-  rather than dot-notation so the values-coverage script doesn't flag it).
-- `authup/helm`'s `global` schema node was closed
-  (`additionalProperties: false`) through 0.2.1 and reopened in 0.2.2 -
-  this is why `Chart.yaml` pins `>= 0.2.2`: anything older aborts the
-  render the instant `global.dnpm.*` reaches the subchart.
+- Every name-ish value in `authup/helm` (`existingSecret`, ingress
+  `hostname`, `trustedOrigins` entries) is itself `tpl`-rendered by
+  `authup/helm`'s own templates, so this chart can hand it a live Go
+  template string (`'{{ .Values.global.dnpm.hostname }}'`) instead of a
+  concrete value - evaluated a second time, in the SUBCHART's own context,
+  where `.Values` resolves against Authup's merged values (which include the
+  shared `global`). This is what makes `authup.server.publicUrl`,
+  `authup.server.trustedOrigins` and `authup.server.ingress.hostname` in
+  this chart's own `values.yaml` work at all.
 - The server Service is named `<release>-authup-server` on port `3000`
-  (verified by rendering the subchart, recorded in `dnpm.authup.internalUrl`
-  in `_authup.tpl`) - re-verify this if the pinned Authup version bumps.
+  (verified: `authup/helm`'s `templates/server/service.yaml` names it via
+  `authup.server.fullname`, which is `authup.fullname` + `-server`, and
+  `authup.fullname` resolves to `<release>-authup` when the chart name
+  `authup` is not already contained in the release name - the common case).
+  `dnpm.authup.internalUrl` in `_authup.tpl` hardcodes this pattern; anyone
+  who overrides the subchart's naming (`authup.fullnameOverride`) must set
+  `externalAuthup.internalUrl` instead, since a parent chart cannot query a
+  subchart's rendered resource names. Re-verify this if the pinned Authup
+  version bumps.
 
 ## authup/helm secret-key defaults this chart's `auth.secretKeys` must match
 
@@ -49,5 +104,27 @@ matter when changing `authup:` wiring in `values.yaml`:
 `"system-client-secret"` - the same literal this chart's
 `auth.secretKeys.systemClientSecretKey` defaults to, so the two agree
 without either side setting `authup.auth.secretKeys` explicitly.
-`validations.yaml` still compares them at render time in case an operator
-diverges one side without the other (see `architecture.md` rule 8).
+`validations.yaml` still compares the resolved Secret NAME
+(`global.dnpm.auth.secretName` vs. `authup.auth.existingSecret`) AND the
+resolved KEY (`auth.secretKeys.systemClientSecretKey` vs.
+`authup.auth.secretKeys.systemClientSecretKey`, only when the latter is
+explicitly set) at render time, in case an operator diverges one side
+without the other - see `architecture.md` rule 8.
+
+## Known gap as of the current commit (not yet fixed here)
+
+`helm template`/`helm lint` against the chart's OWN generated
+`values.schema.json` currently fails with `Additional property ... is not
+allowed` under `authup.server` and `authup.server.ingress` (e.g. `trustProxy`,
+`provisioning`, `customStartupProbe`, ingress `extraHosts`/`tls`/...): this
+chart's `values.yaml` only annotates the top-level `authup:` key with
+`# @schema additionalProperties: true` (see `architecture.md`'s "Values
+conventions"), and `dadav/helm-schema` does not propagate that flag
+recursively into nested objects it infers from this chart's own (partial)
+`authup:` defaults. Fixing it needs the annotation repeated on
+`authup.server` and `authup.server.ingress` in `values.yaml` (or another
+level in between) - a `values.yaml` change, out of scope for the agent-docs
+task that authored this file. Task 14 of the implementation plan
+(`.agents/plans/001-initial-chart.md`) is where the generated schema against
+the full `authup:` block was meant to be verified; this gap should be closed
+there.
