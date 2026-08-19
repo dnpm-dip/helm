@@ -285,6 +285,10 @@ authup:
       pathType: ImplementationSpecific
 ```
 
+This requires `authup/helm` >= 0.2.2: 0.2.0 and 0.2.1 shipped a closed
+(`additionalProperties: false`) `global` schema node that rejected the extra
+`dnpm` key outright, aborting the render whenever Authup was enabled.
+
 Deliberate deviations from compose: the Authup subchart keeps its own default
 database (built-in PostgreSQL) rather than compose's MySQL, and its admin
 console stays off, because the DNPM portal is the console.
