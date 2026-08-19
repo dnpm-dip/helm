@@ -22,12 +22,16 @@ backend:
   persistence:
     enabled: false
     acknowledgeEphemeral: true
+  # See default-values.yaml for why this limit and backend.javaOpts' default
+  # -XX:MaxRAMPercentage=50.0 need to move together: 512Mi (the original
+  # value here) OOM-killed the backend even before the heap was sized from
+  # the limit
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
-    limits:
       memory: 512Mi
+    limits:
+      memory: 1536Mi
 
 portal:
   enabled: false

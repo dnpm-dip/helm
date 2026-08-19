@@ -39,6 +39,11 @@ TZ: {{ .Values.backend.timezone | quote }}
 ACTIVE_FEDERATED_QUERY_USE_CASES: {{ join "," .Values.backend.federatedQueryUseCases | quote }}
 {{- end }}
 HGNC_GENESET_URL: {{ include "dnpm.backend.hgncUrl" . | quote }}
+{{- /* Overrides the image's own baked JAVA_OPTS=-Xmx2g (a fixed heap that
+       ignores backend.resources.limits.memory and OOM-kills the container
+       regardless of what that limit is set to): see backend.javaOpts in
+       values.yaml for the full rationale and the verification commands. */}}
+JAVA_OPTS: {{ .Values.backend.javaOpts | quote }}
 {{- /* Every first-class env name emitted above (plus AUTHUP_URL and
        APPLICATION_SECRET, which dnpm.backend.secretEnv below renders as
        secret-backed entries) must have a matching guidance string here. Keep
@@ -57,6 +62,7 @@ HGNC_GENESET_URL: {{ include "dnpm.backend.hgncUrl" . | quote }}
   "TZ" "set backend.timezone instead"
   "ACTIVE_FEDERATED_QUERY_USE_CASES" "set backend.federatedQueryUseCases instead"
   "HGNC_GENESET_URL" "set backend.hgnc.genesetUrl instead"
+  "JAVA_OPTS" "set backend.javaOpts instead; the image bakes JAVA_OPTS=-Xmx2g, a fixed heap that ignores backend.resources.limits.memory and OOM-kills the container, so the chart must own this env var to size the heap from the container's actual memory limit"
   "AUTHUP_URL" "set externalAuthup.clientId / externalAuthup.internalUrl instead; this env carries the Authup credential and is always rendered as a secret-backed entry, never through backend.config"
   "APPLICATION_SECRET" "set auth.applicationSecret instead; this env is always rendered as a secret-backed entry, never through backend.config"
 -}}

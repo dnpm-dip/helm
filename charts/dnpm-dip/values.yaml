@@ -243,10 +243,36 @@ backend:
     seccompProfile:
       type: RuntimeDefault
     readOnlyRootFilesystem: false
+  # -- JVM options, exported as the JAVA_OPTS env var (see the reserved-name
+  # guard in _backend-env.tpl: backend.config.JAVA_OPTS fails the render
+  # rather than silently losing to this value). The image bakes
+  # JAVA_OPTS=-Xmx2g (verified: `docker run --rm --entrypoint printenv
+  # ghcr.io/dnpm-dip/api-gateway:1.3.2 JAVA_OPTS`), a fixed 2GB heap that
+  # ignores backend.resources.limits.memory entirely. Set the limit below
+  # roughly 2.5Gi (the headroom a 2GB heap needs for metaspace, thread
+  # stacks, direct buffers, GC bookkeeping and the JVM itself) and the
+  # container OOM-kills before it finishes booting, no matter what the limit
+  # is: this OOM-kills production too, not only a small CI limit.
+  # -XX:MaxRAMPercentage sizes the heap as a share of the container's cgroup
+  # memory limit instead of a value baked in at image build time, so it
+  # tracks backend.resources.limits.memory. At the chart's own default (2Gi)
+  # this resolves to a 1Gi max heap. Verified against the image's actual
+  # entrypoint, not `java -version` (which never reads JAVA_OPTS - only the
+  # sbt-native-packager launch script the image's entrypoint.sh calls does):
+  # `docker run --rm -m 2g -e JAVA_OPTS="-XX:MaxRAMPercentage=50.0
+  # -XX:+PrintFlagsFinal" --entrypoint /opt/bin/dnpm-dip-api-gateway
+  # ghcr.io/dnpm-dip/api-gateway:1.3.2 2>&1 | grep -i maxheapsize` prints
+  # `MaxHeapSize = 1073741824`, leaving about 1Gi of headroom; a full boot
+  # plus the first request measured 1.03GiB RSS against the 2Gi limit
+  javaOpts: "-XX:MaxRAMPercentage=50.0"
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Backend container resources
+  # -- Backend container resources. limits.memory must leave headroom above
+  # the heap backend.javaOpts computes for metaspace, thread stacks, direct
+  # buffers, GC structures and the JVM itself: the default
+  # -XX:MaxRAMPercentage=50.0 against this 2Gi limit resolves to a 1Gi max
+  # heap (see backend.javaOpts)
   resources:
     # @schema
     # additionalProperties: true

@@ -24,12 +24,22 @@ backend:
   persistence:
     enabled: false
     acknowledgeEphemeral: true
+  # 512Mi (the original value here) OOM-killed the backend before this was
+  # sized against backend.javaOpts: with the image's baked JAVA_OPTS=-Xmx2g
+  # the heap alone exceeded the limit; with the chart's own
+  # -XX:MaxRAMPercentage=50.0 default a 512Mi limit still isn't enough
+  # headroom for this app's Guice/Play/Pekko class-loading footprint on top
+  # of the heap. Verified against a full boot (with this file's own
+  # broker.invalid / loopback-refused HGNC settings) plus a first request:
+  # `docker run --rm -m 1536m -e JAVA_OPTS="-XX:MaxRAMPercentage=50.0" ...`
+  # (the real entrypoint, not just `java -version`) measured ~970MiB RSS
+  # against this 1.5Gi limit, about 63% used
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
-    limits:
       memory: 512Mi
+    limits:
+      memory: 1536Mi
 
 portal:
   resources:
