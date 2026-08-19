@@ -4,15 +4,28 @@ exposure=mtls or exposure=basicAuth; exposure=public means no dedicated
 route at all (the request already reaches the backend through the general
 /api Ingress above), and validations.yaml already fails the render before
 this template is reached for any other invalid value or a missing secret.
-proxy-body-size stays at 0 here too: this is a SEPARATE Ingress object from
-the general /api route (see DESIGN.md 3.7), so ETL uploads need their own
-copy of the same override, not just the one on the broader route.
+The rewrite target restores the request as sent ("$2$3" rather than "/$3", so
+/api/rd/etl stays /rd/etl instead of gaining a trailing slash).
+
+This is a SEPARATE Ingress object from the general /api route (see DESIGN.md
+3.7), so it inherits none of that route's annotations: the body/buffer sizes
+and the proxy timeouts are carried over explicitly, or a large ETL upload
+would hit ingress-nginx's 1m body limit and 60s timeout defaults while the
+same upload on /api gets 0 and 300s. proxy-body-size additionally keeps a
+hardcoded "0" fallback: an ETL route that silently truncates uploads is the
+single most expensive failure on this path.
 */}}
 {{- if and .Values.backend.ingress.enabled (ne .Values.backend.etl.exposure "public") }}
-{{- $exposureAnnotations := dict
-  "nginx.ingress.kubernetes.io/rewrite-target" "/$1/etl/$3"
-  "nginx.ingress.kubernetes.io/proxy-body-size" "0"
+{{- $carried := pick (.Values.backend.ingress.annotations | default dict)
+  "nginx.ingress.kubernetes.io/proxy-body-size"
+  "nginx.ingress.kubernetes.io/proxy-buffer-size"
+  "nginx.ingress.kubernetes.io/proxy-read-timeout"
+  "nginx.ingress.kubernetes.io/proxy-send-timeout"
 -}}
+{{- $exposureAnnotations := dict
+  "nginx.ingress.kubernetes.io/rewrite-target" "/$1/etl$2$3"
+-}}
+{{- $carried = merge $carried (dict "nginx.ingress.kubernetes.io/proxy-body-size" "0") -}}
 {{- if eq .Values.backend.etl.exposure "mtls" -}}
 {{- $exposureAnnotations = merge $exposureAnnotations (dict
   "nginx.ingress.kubernetes.io/auth-tls-secret" (printf "%s/%s" (include "dnpm.namespace" $) (include "dnpm.tplvalues.render" (dict "value" .Values.backend.etl.clientCASecret "context" $)))
@@ -32,7 +45,7 @@ copy of the same override, not just the one on the broader route.
   "ingressClassName" .Values.backend.ingress.ingressClassName
   "tls" .Values.backend.ingress.tls
   "certManager" .Values.backend.ingress.certManager
-  "annotations" (merge (deepCopy .Values.backend.etl.annotations) $exposureAnnotations)
+  "annotations" (merge (deepCopy .Values.backend.etl.annotations) $exposureAnnotations $carried)
   "extraHosts" list
   "extraPaths" list
   "extraTls" list

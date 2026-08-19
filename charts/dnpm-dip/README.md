@@ -53,12 +53,17 @@ backend:
       baseUrl: https://broker.dnpm.example.org
   ingress:
     enabled: true
+    # tls is unset above: it follows global.dnpm.tls, like every derived URL
+  # a dedicated FQDN per mTLS guard, so a client-certificate requirement can
+  # never spill onto the portal's hostname (see "Protecting the sub-APIs")
   peer2peer:
     exposure: mtls
     clientCASecret: dnpm-ca
+    hostname: peer2peer.dnpm.example.org
   etl:
     exposure: mtls
     clientCASecret: dnpm-ca
+    hostname: etl.dnpm.example.org
 
 # an explicit broker.baseUrl above means this site does not need the chart's
 # own outbound mTLS forward proxy
@@ -78,6 +83,8 @@ authup:
   server:
     ingress:
       enabled: true   # required whenever backend/portal ingress is enabled
+      tls: true       # Authup types this as a boolean and cannot inherit
+                      # global.dnpm.tls; a mismatch fails the render
 ```
 
 ## URL derivation: one hostname drives everything
@@ -92,6 +99,15 @@ every other URL from it:
 - the portal's browser-facing API and Authup URLs, and the Authup origin
   appended to Authup's trusted origins so the portal's login round-trip works
   out of the box
+
+`global.dnpm.tls` drives more than the scheme: `backend.ingress.tls` and
+`portal.ingress.tls` are unset (`null`) by default and follow it, so an
+`https://` node does not need the same boolean repeated per route. Pin either
+one to `true`/`false` to diverge (`false` is right when TLS is terminated in
+front of the ingress controller). Authup's own `server.ingress.tls` is the
+one that cannot follow it: its chart types the value strictly as a boolean
+and never tpl-renders it, so set it explicitly - the render fails if it
+disagrees with this chart's routes.
 
 Each derived URL has its own override for a site that does not put every
 component behind one path on one hostname: `backend.publicUrl`,
@@ -120,6 +136,32 @@ render rather than deploying an unprotected route. `backend.ingress.enabled=fals
 takes both sub-APIs off the public internet entirely (fine for
 `connector.type=peer2peer` peers reached over a private network, or a
 polling-only node).
+
+### Give an mTLS guard its own hostname
+
+`backend.peer2peer.hostname` / `backend.etl.hostname` put the guarded sub-API
+on its own FQDN, and that is the production shape for `exposure: mtls`, for
+two reasons:
+
+1. **Client-certificate scope.** With ingress-nginx the `auth-tls-*`
+   annotations are compiled into the *server* block of the hostname they
+   appear on, not into the single location. A guard sharing the portal's
+   hostname can therefore make the whole host demand a client certificate.
+   The compose deployment works around exactly this with a server-level
+   `ssl_verify_client optional` plus a per-location `403`, which an Ingress
+   object cannot express. This chart does not guess at controller semantics:
+   verify on your own controller, or use a separate hostname, which is
+   unambiguous everywhere. The chart prints the same warning in its NOTES
+   whenever `mtls` is used without a separate hostname.
+2. **Route ordering.** Which route wins between `/api` and the more specific
+   guard path is controller behavior (ingress-nginx sorts locations
+   longest-first). A separate hostname makes it structural rather than
+   conventional.
+
+A cosmetic third effect of sharing one hostname: every guard is its own
+Ingress object and claims its own `<name>-tls` secret, so one hostname can
+end up with three or four cert-manager orders. Point them at a single
+certificate through `extraTls` if you keep them on one host.
 
 ## The Authup dependency
 
@@ -171,12 +213,13 @@ NOTES warning whenever generated credentials are in play.
 | auth.secretKeys.applicationSecretKey | string | `"application-secret"` | Key holding the Play HTTP secret key |
 | auth.secretKeys.systemClientSecretKey | string | `"system-client-secret"` | Key holding the Authup system client secret |
 | auth.systemClientSecret | string | `""` | Authup system client secret, used by the backend ("" = generated once) |
-| authup | object | `{"adminConsole":{"enabled":false},"auth":{"existingSecret":"{{ .Release.Name }}-dnpm-auth","secretKeys":{},"systemClientEnabled":true},"server":{"ingress":{"annotations":{"nginx.ingress.kubernetes.io/proxy-buffer-size":"256k","nginx.ingress.kubernetes.io/rewrite-target":"/$2"},"enabled":false,"hostname":"{{ .Values.global.dnpm.hostname }}","path":"/auth(/|$)(.*)","pathType":"ImplementationSpecific"},"publicUrl":"{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}","trustedOrigins":["{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}"]}}` | Values passed to the Authup subchart (https://github.com/authup/helm). The values below are the wiring this chart needs; everything the Authup chart offers can be set here as well.  NOTE on `enabled`: deliberately NOT declared with a default value here. Authup/helm's own values.schema.json is `additionalProperties: false` at chart ROOT (global is open again as of 0.2.2, but root is not), so an `enabled: true` key merged into the subchart's own values (exactly what Chart.yaml's `condition: authup.enabled` needs present to gate rendering) fails Authup's schema validation the moment the subchart actually renders. Helm treats an unresolved condition path as "included" by default, so omitting the key here still deploys Authup by default; set `--set authup.enabled=false` to disable it (this chart's own templates read the value through the dnpm.authup.enabled helper in _authup.tpl, which never spells out a direct dotted reference to this key, so it does not create a values-coverage false positive for a key this chart intentionally never defaults). Explicitly setting `authup.enabled=true` re-triggers the same upstream schema conflict; leave it unset to get the (equivalent) default. |
+| authup | object | `{"adminConsole":{"enabled":false},"auth":{"existingSecret":"{{ .Release.Name }}-dnpm-auth","secretKeys":{},"systemClientEnabled":true},"server":{"ingress":{"annotations":{"nginx.ingress.kubernetes.io/proxy-buffer-size":"256k","nginx.ingress.kubernetes.io/rewrite-target":"/$2"},"enabled":false,"hostname":"{{ .Values.global.dnpm.hostname }}","path":"/auth(/|$)(.*)","pathType":"ImplementationSpecific","tls":false},"publicUrl":"{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}","trustedOrigins":["{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}"]}}` | Values passed to the Authup subchart (https://github.com/authup/helm). The values below are the wiring this chart needs; everything the Authup chart offers can be set here as well.  NOTE on `enabled`: deliberately NOT declared with a default value here. Authup/helm's own values.schema.json is `additionalProperties: false` at chart ROOT (global is open again as of 0.2.2, but root is not), so an `enabled: true` key merged into the subchart's own values (exactly what Chart.yaml's `condition: authup.enabled` needs present to gate rendering) fails Authup's schema validation the moment the subchart actually renders. Helm treats an unresolved condition path as "included" by default, so omitting the key here still deploys Authup by default; set `--set authup.enabled=false` to disable it (this chart's own templates read the value through the dnpm.authup.enabled helper in _authup.tpl, which never spells out a direct dotted reference to this key, so it does not create a values-coverage false positive for a key this chart intentionally never defaults). Explicitly setting `authup.enabled=true` re-triggers the same upstream schema conflict; leave it unset to get the (equivalent) default. |
 | authup.adminConsole | object | `{"enabled":false}` | The DNPM portal is the console, so the Authup admin console stays off |
 | authup.auth.existingSecret | string | `"{{ .Release.Name }}-dnpm-auth"` | Must name the same Secret as global.dnpm.auth.secretName |
 | authup.auth.secretKeys | object | `{}` | Override Authup's own secret key names (e.g. systemClientSecretKey) if the shared Secret uses non-default keys. Empty by default: Authup's own "system-client-secret" default already matches auth.secretKeys.systemClientSecretKey below; set systemClientSecretKey here only to diverge from it deliberately, and the guard in validations.yaml will catch an accidental mismatch. |
 | authup.auth.systemClientEnabled | bool | `true` | The backend authenticates as the built-in system client |
 | authup.server.ingress.enabled | bool | `false` | Route /auth on the shared hostname to Authup |
+| authup.server.ingress.tls | bool | `false` | Must be set to true together with global.dnpm.tls. Unlike the hostname above, this one cannot be derived: Authup's own schema types it strictly as a boolean and its chart never tpl-renders it, so a '{{ .Values.global.dnpm.tls }}' expression here is rejected as a string at schema-validation time. validations.yaml fails the render when this chart's own routes get TLS and Authup's does not, so the mismatch (an https:// /auth URL served by a plaintext route: a dead login) cannot ship silently |
 | authup.server.publicUrl | string | `"{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}"` | Derived from global.dnpm.*, rendered in the subchart's own context (requires authup/helm >= 0.2.2, see global.dnpm's comment above) |
 | authup.server.trustedOrigins | list | `["{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}"]` | The portal's origin must be trusted or every login dead-ends. A list because Authup's schema types trustedOrigins strictly as an array even though it also documents comma-separated-string support; each element is tpl-rendered independently in the subchart's context. |
 | backend.affinity | object | `{}` | Affinity (overrides the anti-affinity preset when set) |
@@ -192,7 +235,7 @@ NOTES warning whenever generated credentials are in play.
 | backend.connector.peers | list | `[]` | Peers for connector.type=peer2peer: {id, name, baseUrl} entries |
 | backend.connector.timeoutSeconds | string | `""` | Request timeout in seconds ("" = the application default of 10) |
 | backend.connector.type | string | `"broker"` | Peer topology: broker (hub and spoke, the DNPM default) or peer2peer |
-| backend.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. readOnlyRootFilesystem defaults to false: whether the api-gateway image tolerates a read-only root is an open design item, to be settled against the real image (DESIGN.md open item 3) |
+| backend.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":false,"runAsUser":0,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. The api-gateway image runs as root (verified: `docker run --rm --entrypoint id ghcr.io/dnpm-dip/api-gateway:1.3.2` prints uid=0), so runAsNonRoot stays false: with runAsNonRoot=true and no runAsUser the kubelet refuses to start the container at all ("container has runAsNonRoot and image will run as root"). The hardening that does work is kept: no privilege escalation, all capabilities dropped, RuntimeDefault seccomp. readOnlyRootFilesystem is false: whether the image tolerates a read-only root is an open design item (DESIGN.md open item 3) |
 | backend.customLivenessProbe | object | `{}` | Custom liveness probe |
 | backend.customReadinessProbe | object | `{}` | Custom readiness probe |
 | backend.customStartupProbe | object | `{}` | Custom startup probe overriding the structured one |
@@ -203,8 +246,8 @@ NOTES warning whenever generated credentials are in play.
 | backend.etl.annotations | object | `{}` | Extra annotations for the ETL route |
 | backend.etl.basicAuthSecret | string | `""` | Secret with htpasswd content for exposure=basicAuth |
 | backend.etl.clientCASecret | string | `""` | Secret holding the CA certificate that signs the ETL client cert |
-| backend.etl.exposure | string | `"mtls"` | How the unauthenticated /api/{usecase}/etl API is exposed: mtls, basicAuth or public |
-| backend.etl.hostname | string | `""` | Hostname for the ETL route ("" = the shared hostname) |
+| backend.etl.exposure | string | `"mtls"` | How the unauthenticated /api/{usecase}/etl API is exposed: mtls, basicAuth or public. mtls on the SHARED hostname may make the whole host require a client certificate (see the block comment above); basicAuth is a per-location annotation and does not have that problem |
+| backend.etl.hostname | string | `""` | Hostname for the ETL route ("" = the shared hostname). A dedicated FQDN is the recommended production shape for exposure=mtls |
 | backend.existingConfigMap | string | `""` | Existing ConfigMap providing all three files, replacing the generated one |
 | backend.extraEnvVars | list | `[]` | Extra environment variables for the backend container |
 | backend.extraEnvVarsCM | string | `""` | Extra ConfigMap with environment variables (tpl-rendered name) |
@@ -229,7 +272,7 @@ NOTES warning whenever generated credentials are in play.
 | backend.ingress.ingressClassName | string | `""` | Ingress class name |
 | backend.ingress.path | string | `"/api(/|$)(.*)"` | Ingress path. The /api prefix is stripped before the request reaches the backend, which serves at root |
 | backend.ingress.pathType | string | `"ImplementationSpecific"` | Ingress path type |
-| backend.ingress.tls | bool | `false` | Enable TLS for the hostname (secret <name>-tls unless extraTls overrides) |
+| backend.ingress.tls | string | `nil` | Enable TLS for the hostname (secret <name>-tls unless extraTls overrides). null follows global.dnpm.tls, which is what every derived URL already uses; set true or false to pin it (false is the right explicit value when TLS is terminated in front of the ingress controller) |
 | backend.initContainers | list | `[]` | Init containers (tpl-rendered) |
 | backend.lifecycleHooks | object | `{}` | Container lifecycle hooks |
 | backend.livenessProbe.enabled | bool | `true` | Enable the liveness probe (GET /peer2peer/status, the image's own healthcheck) |
@@ -253,11 +296,11 @@ NOTES warning whenever generated credentials are in play.
 | backend.pdb.create | bool | `false` | Create a PodDisruptionBudget for the backend |
 | backend.pdb.maxUnavailable | string | `""` | Maximum unavailable pods (defaults to 1 when both are empty) |
 | backend.pdb.minAvailable | string | `""` | Minimum available pods |
-| backend.peer2peer | object | `{"annotations":{},"clientCASecret":"","exposure":"mtls","hostname":""}` | Sub-API guards for the two unauthenticated APIs nested under /api. Which route wins for a path that matches both /api and a guard's more specific path is controller behavior: ingress-nginx sorts locations by descending path length, so the guard wins in practice, but that is a convention, not a guarantee. A separate hostname (peer2peer.hostname / etl.hostname) is the structural alternative for anyone who wants the guarantee instead of the convention. |
+| backend.peer2peer | object | `{"annotations":{},"clientCASecret":"","exposure":"mtls","hostname":""}` | Sub-API guards for the two unauthenticated APIs nested under /api. Which route wins for a path that matches both /api and a guard's more specific path is controller behavior: ingress-nginx sorts locations by descending path length, so the guard wins in practice, but that is a convention, not a guarantee.  A SEPARATE HOSTNAME (peer2peer.hostname / etl.hostname) IS THE PRODUCTION SHAPE, for a second reason beyond ordering: with ingress-nginx the auth-tls-* annotations are compiled into the SERVER block of the hostname they appear on, not into the single location. A guard on the shared hostname can therefore make the whole host demand a client certificate, including the portal. The compose deployment works around exactly this with a server-level `ssl_verify_client optional` plus a per-location 403, which an Ingress object cannot express. This chart does not guess at controller semantics: verify on your own controller, or give the guarded sub-API its own FQDN, which is unambiguous everywhere.  Cosmetic side effect of a shared hostname: each guard is its own Ingress object and claims its own "<name>-tls" secret, so one hostname can end up with three or four cert-manager orders. Point them at one certificate via extraTls, or use separate hostnames. |
 | backend.peer2peer.annotations | object | `{}` | Extra annotations for the peer-to-peer route |
 | backend.peer2peer.clientCASecret | string | `""` | Secret holding the DNPM CA certificate under ca.crt (required for mtls) |
-| backend.peer2peer.exposure | string | `"mtls"` | How the unauthenticated /api/{usecase}/peer2peer API is exposed: mtls (a dedicated route requiring a client certificate) or public |
-| backend.peer2peer.hostname | string | `""` | Hostname for the peer-to-peer route ("" = the shared hostname) |
+| backend.peer2peer.exposure | string | `"mtls"` | How the unauthenticated /api/{usecase}/peer2peer API is exposed: mtls (a dedicated route requiring a client certificate) or public. mtls on the SHARED hostname may make the whole host require a client certificate (see the block comment above); set hostname below for the structurally safe shape |
+| backend.peer2peer.hostname | string | `""` | Hostname for the peer-to-peer route ("" = the shared hostname). A dedicated FQDN is the recommended production shape for exposure=mtls |
 | backend.persistence.accessModes | list | `["ReadWriteOnce"]` | Access modes |
 | backend.persistence.acknowledgeEphemeral | bool | `false` | Run without a volume, accepting data loss on every restart |
 | backend.persistence.enabled | bool | `true` | Persist /dnpm_data on a PersistentVolumeClaim |
@@ -284,7 +327,9 @@ NOTES warning whenever generated credentials are in play.
 | backend.resources | object | `{"limits":{"memory":"2Gi"},"requests":{"cpu":"250m","memory":"512Mi"}}` | Backend container resources |
 | backend.route.annotations | object | `{}` | HTTPRoute annotations |
 | backend.route.enabled | bool | `false` | Create a Gateway API HTTPRoute for the backend |
-| backend.route.hostnames | list | `[]` | Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname) |
+| backend.route.filters | list | `[{"type":"URLRewrite","urlRewrite":{"path":{"replacePrefixMatch":"/","type":"ReplacePrefixMatch"}}}]` | Rule filters (tpl-rendered). The default strips the matched prefix, because the api-gateway serves at root and the /api prefix only exists externally. A backend on its own hostname (matches PathPrefix "/") needs no rewrite and can set this to [] |
+| backend.route.hostnames | list | `[]` | Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname; only the host survives, a public-URL path is expressed by matches below) |
+| backend.route.matches | list | `[{"path":{"type":"PathPrefix","value":"/api"}}]` | Rule matches (tpl-rendered). The default expresses the same /api prefix the Ingress path does: an empty list is the Gateway API's PathPrefix "/" catch-all, which would claim every request on the shared hostname (including the portal's). Change it together with filters below for a backend on its own hostname |
 | backend.route.parentRefs | list | `[]` | Gateway parentRefs |
 | backend.service.annotations | object | `{}` | Service annotations (tpl-rendered) |
 | backend.service.clusterIP | string | `""` | Static cluster IP |
@@ -309,7 +354,7 @@ NOTES warning whenever generated credentials are in play.
 | backend.tolerations | list | `[]` | Tolerations |
 | backend.topologySpreadConstraints | list | `[]` | Topology spread constraints (a missing labelSelector is filled with the pod's selector labels) |
 | brokerProxy.affinity | object | `{}` | Affinity (overrides the anti-affinity preset when set) |
-| brokerProxy.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsGroup":101,"runAsNonRoot":true,"runAsUser":101,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context |
+| brokerProxy.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":false,"runAsUser":0,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. The nginx image runs as root and does not merely prefer to: started as uid 101 (the image's built-in "nginx" user) with this chart's own rendered config it exits immediately with `mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)`, because only the master process's own directories are root-owned. Verified by running the image, not by reading it. Running as root keeps the unprivileged worker processes the image's nginx.conf already declares |
 | brokerProxy.disableRestartOnChanges | bool | `false` | Skip the rolling restart when the config or certificate changes |
 | brokerProxy.enabled | bool | `true` | Deploy the outbound proxy that handles client-certificate mTLS to the DNPM broker. Required for the broker connector unless backend.connector.broker.baseUrl points at your own egress proxy |
 | brokerProxy.extraVolumeMounts | list | `[]` | Extra volume mounts (tpl-rendered) |
@@ -326,12 +371,12 @@ NOTES warning whenever generated credentials are in play.
 | brokerProxy.podAnnotations | object | `{}` | Pod annotations (tpl-rendered) |
 | brokerProxy.podAntiAffinityPreset | string | `"soft"` | Pod anti-affinity preset: soft, hard or "" |
 | brokerProxy.podLabels | object | `{}` | Pod labels (tpl-rendered) |
-| brokerProxy.podSecurityContext | object | `{"enabled":true,"fsGroup":101}` | Pod security context. fsGroup/runAsUser 101 is the alpine nginx image's built-in "nginx" user |
+| brokerProxy.podSecurityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod security context |
 | brokerProxy.priorityClassName | string | `""` | Priority class name |
 | brokerProxy.queue.enabled | bool | `false` | Expose /queueserver/, the proxy path the polling module reads from |
 | brokerProxy.queue.host | string | `""` | Virtual queue host at the broker, e.g. "ukt.queue.dnpm.de" |
 | brokerProxy.replicaCount | int | `1` | Number of broker proxy replicas |
-| brokerProxy.resolver | string | `""` | DNS resolver for the dynamic upstream lookup ("" = omit the directive) |
+| brokerProxy.resolver | string | `"kube-dns.kube-system.svc.cluster.local"` | DNS resolver for the dynamic upstream lookup. Mandatory, not optional: the config resolves the broker through `proxy_pass $upstream` (see DESIGN.md 3.8 for why the dynamic form is used), and nginx never falls back to /etc/resolv.conf for a variable upstream - without a resolver every proxied request fails with "no resolver defined to resolve ...". The default is the in-cluster DNS Service; "" omits the directive, which is only correct if the upstream is a literal IP |
 | brokerProxy.resources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}` | Proxy container resources |
 | brokerProxy.service.annotations | object | `{}` | Service annotations (tpl-rendered) |
 | brokerProxy.service.clusterIP | string | `""` | Static cluster IP |
@@ -364,7 +409,7 @@ NOTES warning whenever generated credentials are in play.
 | namespaceOverride | string | `""` | Override the release namespace |
 | polling.affinity | object | `{}` | Affinity |
 | polling.connectionTimeout | int | `120` | Connection timeout in seconds |
-| polling.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context |
+| polling.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":false,"runAsUser":0,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. The polling module image runs as root (verified: `docker run --rm --entrypoint id ghcr.io/dnpm-dip/http-polling-module:1.2.0` prints uid=0), so runAsNonRoot stays false for the same reason as the backend's above |
 | polling.disableRestartOnChanges | bool | `false` | Skip the rolling restart when config.properties changes |
 | polling.enabled | bool | `false` | Deploy the HttpPollingModule, which pulls peer-to-peer requests from the broker's queue instead of accepting inbound connections. Requires brokerProxy.enabled and brokerProxy.queue.enabled: the module's target is the broker proxy's intake listener, not the backend directly (see DESIGN.md 3.9) |
 | polling.image.pullPolicy | string | `"IfNotPresent"` | Polling module image pull policy |
@@ -392,7 +437,7 @@ NOTES warning whenever generated credentials are in play.
 | portal.autoscaling.hpa.targetMemory | string | `""` | Target memory utilization percentage |
 | portal.command | list | `[]` | Override the container command |
 | portal.config | object | `{}` | Extra environment variables rendered literally into the env ConfigMap. Colliding with a first-class NUXT_* env name (see _portal-env.tpl) fails the render |
-| portal.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. readOnlyRootFilesystem defaults to false: whether the portal image tolerates a read-only root is an open design item (DESIGN.md open item 3), to be settled against the real image |
+| portal.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":false,"runAsUser":0,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. The portal image runs as root (verified: `docker run --rm --entrypoint id ghcr.io/dnpm-dip/portal:1.35.0` prints uid=0), so runAsNonRoot stays false for the same reason as the backend's above. readOnlyRootFilesystem is false: whether the image tolerates a read-only root is an open design item (DESIGN.md open item 3) |
 | portal.customLivenessProbe | object | `{}` | Custom liveness probe |
 | portal.customReadinessProbe | object | `{}` | Custom readiness probe |
 | portal.customStartupProbe | object | `{}` | Custom startup probe overriding the structured one |
@@ -422,7 +467,7 @@ NOTES warning whenever generated credentials are in play.
 | portal.ingress.ingressClassName | string | `""` | Ingress class name |
 | portal.ingress.path | string | `"/"` | Ingress path |
 | portal.ingress.pathType | string | `"Prefix"` | Ingress path type |
-| portal.ingress.tls | bool | `false` | Enable TLS for the hostname (secret <name>-tls unless extraTls overrides) |
+| portal.ingress.tls | string | `nil` | Enable TLS for the hostname (secret <name>-tls unless extraTls overrides). null follows global.dnpm.tls; set true or false to pin it |
 | portal.initContainers | list | `[]` | Init containers (tpl-rendered) |
 | portal.internalApiUrl | string | `""` | Server-side (SSR) API URL ("" = the in-cluster backend Service) |
 | portal.internalAuthupUrl | string | `""` | Server-side (SSR) Authup URL ("" = the in-cluster Authup Service) |
@@ -460,7 +505,9 @@ NOTES warning whenever generated credentials are in play.
 | portal.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Portal container resources |
 | portal.route.annotations | object | `{}` | HTTPRoute annotations |
 | portal.route.enabled | bool | `false` | Create a Gateway API HTTPRoute for the portal |
-| portal.route.hostnames | list | `[]` | Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname) |
+| portal.route.filters | list | `[]` | Rule filters (tpl-rendered), e.g. a URLRewrite stripping a sub-path |
+| portal.route.hostnames | list | `[]` | Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname; only the host survives, a public-URL path is expressed by matches below) |
+| portal.route.matches | list | `[]` | Rule matches (tpl-rendered). [] is the Gateway API's PathPrefix "/" catch-all, which is correct for the portal: it serves the site root and the backend's route claims the more specific /api prefix. A portal under a sub-path needs its own matches plus a stripping filter |
 | portal.route.parentRefs | list | `[]` | Gateway parentRefs |
 | portal.service.annotations | object | `{}` | Service annotations (tpl-rendered) |
 | portal.service.clusterIP | string | `""` | Static cluster IP |

@@ -12,6 +12,16 @@ Usage: {{ include "dnpm.ingress" (dict "context" $ "component" "backend" "name" 
 {{- if $ing.hostname -}}
 {{- $hostname = include "dnpm.tplvalues.render" (dict "value" $ing.hostname "context" $ctx) -}}
 {{- end -}}
+{{- /* An unset (null) tls follows global.dnpm.tls, the same value every
+       derived URL uses: an https:// public URL served by a route with no tls
+       block is a broken node, and making the operator repeat the same
+       boolean per route is how that happened. An explicit true/false pins
+       it, which is what a setup terminating TLS in front of the ingress
+       controller needs. */}}
+{{- $tls := $ing.tls -}}
+{{- if kindIs "invalid" $tls -}}
+{{- $tls = $ctx.Values.global.dnpm.tls -}}
+{{- end -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -61,9 +71,9 @@ spec:
     {{- if $ing.extraRules }}
     {{- include "dnpm.tplvalues.render" (dict "value" $ing.extraRules "context" $ctx) | nindent 4 }}
     {{- end }}
-  {{- if or (and $hostname (or $ing.tls $ing.certManager)) $ing.extraTls }}
+  {{- if or (and $hostname (or $tls $ing.certManager)) $ing.extraTls }}
   tls:
-    {{- if and $hostname (or $ing.tls $ing.certManager) }}
+    {{- if and $hostname (or $tls $ing.certManager) }}
     - hosts:
         - {{ $hostname | quote }}
       {{- /* Derived from the component name, not the hostname: a wildcard host
@@ -80,12 +90,15 @@ spec:
 
 {{/*
 Shared Gateway API HTTPRoute renderer. Ported from authup/helm's
-authup.httproute, plus an optional "rewritePrefix" caller argument: when set,
-a URLRewrite/ReplacePrefixMatch filter to that value is prepended to any
-caller-supplied filters. Used by the backend's route, whose external /api
-prefix does not exist on the backend Service (which serves at root); the
-portal's route needs no rewrite and omits the argument.
-Usage: {{ include "dnpm.httproute" (dict "context" $ "component" "backend" "name" ... "route" .Values.backend.route "serviceName" ... "servicePort" ... "publicUrl" (include "dnpm.apiUrl" $) "rewritePrefix" "/") }}
+authup.httproute: the rule's matches and filters are VALUES
+(<component>.route.matches / .filters), not derived here. That is what makes
+the Gateway API path express the same /api strip the Ingress path does - the
+backend's defaults carry a PathPrefix /api match plus a ReplacePrefixMatch /
+rewrite, because an empty matches list is the Gateway API's PathPrefix "/"
+catch-all and would have the backend and the portal both claim every request
+on the shared hostname. validations.yaml guards the case where an operator
+empties matches while the public URL still carries a path.
+Usage: {{ include "dnpm.httproute" (dict "context" $ "component" "backend" "name" ... "route" .Values.backend.route "serviceName" ... "servicePort" ... "publicUrl" (include "dnpm.apiUrl" $)) }}
 */}}
 {{- define "dnpm.httproute" -}}
 {{- $ctx := .context -}}
@@ -126,11 +139,7 @@ spec:
       {{- if $route.matches }}
       matches: {{- include "dnpm.tplvalues.render" (dict "value" $route.matches "context" $ctx) | nindent 8 }}
       {{- end }}
-      {{- $filters := $route.filters | default list -}}
-      {{- if .rewritePrefix }}
-      {{- $filters = prepend $filters (dict "type" "URLRewrite" "urlRewrite" (dict "path" (dict "type" "ReplacePrefixMatch" "replacePrefixMatch" .rewritePrefix))) -}}
-      {{- end }}
-      {{- if $filters }}
-      filters: {{- include "dnpm.tplvalues.render" (dict "value" $filters "context" $ctx) | nindent 8 }}
+      {{- if $route.filters }}
+      filters: {{- include "dnpm.tplvalues.render" (dict "value" $route.filters "context" $ctx) | nindent 8 }}
       {{- end }}
 {{- end -}}

@@ -60,10 +60,22 @@ user. NUXT_PUBLIC_COOKIE_DOMAIN is deliberately never set here: sharing a
 cookie domain between the portal and the hosted auth pages is unsupported.
 */}}
 {{- define "dnpm.portal.configEnv" -}}
-NUXT_PUBLIC_API_URL: {{ printf "%s/" (include "dnpm.portal.apiUrl" . | trimSuffix "/") | quote }}
+{{- /* The two NUXT_PUBLIC_* URLs are OMITTED when nothing derives them (no
+       global.dnpm.hostname and no explicit override), never emitted empty:
+       an empty value would render as the bare "/" below, which the browser
+       resolves against the PORTAL's own origin, so every API and login call
+       would silently hit the portal instead of failing visibly. The SSR pair
+       always resolves (in-cluster Service URLs), so they are unconditional. */}}
+{{- $publicApiUrl := include "dnpm.portal.apiUrl" . -}}
+{{- $publicAuthupUrl := include "dnpm.portal.authupUrl" . -}}
 NUXT_API_URL: {{ printf "%s/" (include "dnpm.portal.internalApiUrl" . | trimSuffix "/") | quote }}
-NUXT_PUBLIC_AUTHUP_URL: {{ printf "%s/" (include "dnpm.portal.authupUrl" . | trimSuffix "/") | quote }}
+{{- if $publicApiUrl }}
+NUXT_PUBLIC_API_URL: {{ printf "%s/" ($publicApiUrl | trimSuffix "/") | quote }}
+{{- end }}
 NUXT_AUTHUP_URL: {{ printf "%s/" (include "dnpm.portal.internalAuthupUrl" . | trimSuffix "/") | quote }}
+{{- if $publicAuthupUrl }}
+NUXT_PUBLIC_AUTHUP_URL: {{ printf "%s/" ($publicAuthupUrl | trimSuffix "/") | quote }}
+{{- end }}
 NUXT_PUBLIC_AUTHUP_CLIENT_ID: {{ .Values.portal.authupClientId | quote }}
 NUXT_PUBLIC_AUTHUP_REALM_ID: {{ .Values.portal.authupRealmId | quote }}
 {{- /* Every first-class env name emitted above must have a matching

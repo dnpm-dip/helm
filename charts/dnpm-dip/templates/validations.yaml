@@ -88,8 +88,15 @@ heading rather than interleaving.
      certificate it cannot do the one job it exists for. Name both escapes:
      brokerProxy.enabled=false for a site not on the broker (e.g. peer2peer),
      or the certificate material for a site that is. This chart is
-     deliberately not zero-config here, and a helpful failure is the point. */}}
-{{- if and .Values.brokerProxy.enabled (eq .Values.backend.connector.type "broker") -}}
+     deliberately not zero-config here, and a helpful failure is the point.
+
+     Deliberately NOT gated on connector.type: the proxy's Deployment mounts
+     the certificate Secret unconditionally (dnpm.brokerProxy.volumes in
+     _broker-proxy.tpl), so brokerProxy.enabled=true with connector.type
+     peer2peer used to render a pod referencing a Secret no template creates -
+     a pod stuck in ContainerCreating instead of a named render failure. A
+     forward proxy with no client certificate is useless in every topology. */}}
+{{- if .Values.brokerProxy.enabled -}}
 {{- if and (not .Values.brokerProxy.tls.existingSecret) (not .Values.brokerProxy.tls.clientCert) -}}
 {{- fail "dnpm-dip: the broker proxy needs a client certificate (brokerProxy.tls.existingSecret or brokerProxy.tls.clientCert/clientKey/caChain); set brokerProxy.enabled=false if this site is not connected to the broker" -}}
 {{- end -}}
@@ -178,6 +185,28 @@ heading rather than interleaving.
 {{- end -}}
 {{- end -}}
 
+{{/* A Gateway API HTTPRoute rule without `matches` defaults to PathPrefix "/",
+     i.e. it matches every request on every hostname the route attaches to.
+     Both routes derive their hostname from a public URL's ORIGIN (the path is
+     dropped), so on the shared hostname an empty matches list has the backend
+     and the portal claim the same catch-all - and the backend never sees the
+     /api strip its Ingress path performs. The defaults in values.yaml express
+     that strip; this guard catches an operator who empties matches while the
+     public URL still carries a path. Ported from authup/helm's own catch-all
+     guard (charts/authup/templates/validations.yaml). */}}
+{{- if .Values.backend.route.enabled -}}
+{{- $path := (urlParse (include "dnpm.apiUrl" .)).path -}}
+{{- if and $path (ne $path "/") (not .Values.backend.route.matches) -}}
+{{- fail (printf "dnpm-dip: the public API URL carries the path %q but backend.route.matches is empty, which the Gateway API defaults to PathPrefix \"/\" (a catch-all that also swallows the portal's route on the same hostname). The api-gateway serves at \"/\" and expects the proxy to strip the prefix, so set both:\n  backend.route.matches: [{path: {type: PathPrefix, value: %s}}]\n  backend.route.filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /}}}]" $path $path) -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.portal.enabled .Values.portal.route.enabled -}}
+{{- $path := (urlParse (include "dnpm.portalUrl" .)).path -}}
+{{- if and $path (ne $path "/") (not .Values.portal.route.matches) -}}
+{{- fail (printf "dnpm-dip: the portal public URL carries the path %q but portal.route.matches is empty, which the Gateway API defaults to PathPrefix \"/\" (a catch-all on every hostname this route attaches to). Set both:\n  portal.route.matches: [{path: {type: PathPrefix, value: %s}}]\n  portal.route.filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /}}}]" $path $path) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* A parent chart cannot enable a subchart's ingress by derivation. Without
      this guard, an operator who turns on backend/portal ingress while
      Authup is deployed but its own ingress stays off gets a node whose
@@ -188,4 +217,49 @@ heading rather than interleaving.
      defaulted in values.yaml). */}}
 {{- if and (or .Values.backend.ingress.enabled .Values.portal.ingress.enabled) (include "dnpm.authup.enabled" .) (not .Values.authup.server.ingress.enabled) -}}
 {{- fail "dnpm-dip: backend.ingress.enabled or portal.ingress.enabled requires authup.server.ingress.enabled=true (set it, or set authup.enabled=false with externalAuthup.url if Authup's route is handled elsewhere)" -}}
+{{- end -}}
+
+{{/* This chart's own ingress TLS follows global.dnpm.tls when left null
+     (dnpm.ingress in _ingress.tpl), but Authup's cannot: its schema types
+     server.ingress.tls strictly as a boolean and its chart never tpl-renders
+     it, so the parent can only pre-wire a literal. Without this guard, the
+     usual production values (global.dnpm.tls=true, every ingress on) render
+     https:// URLs everywhere and a plaintext /auth route: the login redirect
+     dead-ends. Only fires when this chart's own routes DO get a TLS block, so
+     a deployment terminating TLS in front of the controller (every tls
+     pinned to false) stays valid. */}}
+{{- if and (include "dnpm.authup.enabled" .) .Values.authup.server.ingress.enabled -}}
+{{- $backendTls := ternary .Values.global.dnpm.tls .Values.backend.ingress.tls (kindIs "invalid" .Values.backend.ingress.tls) -}}
+{{- $portalTls := ternary .Values.global.dnpm.tls .Values.portal.ingress.tls (kindIs "invalid" .Values.portal.ingress.tls) -}}
+{{- if and (or (and .Values.backend.ingress.enabled $backendTls) (and .Values.portal.ingress.enabled $portalTls)) (not .Values.authup.server.ingress.tls) -}}
+{{- fail "dnpm-dip: this chart's ingress routes serve TLS but authup.server.ingress.tls is false; set authup.server.ingress.tls=true (Authup's chart types it as a boolean and cannot inherit global.dnpm.tls), or pin backend.ingress.tls/portal.ingress.tls to false if TLS is terminated in front of the ingress controller" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* -- Authup Service-name derivation -- */}}
+
+{{/* dnpm.authup.internalUrl (_authup.tpl) composes the Authup server Service
+     name as "<release>-authup-server", which is what Authup's own naming
+     produces only for a release name that is neither too long nor already
+     containing "authup": its fullname helper truncates at 52 before appending
+     "-server", and skips the "-authup" segment entirely when the release name
+     already contains it. Past those bounds the composed name points at a host
+     that does not exist and the backend cannot authenticate - a runtime dead
+     end with no render error, unless caught here. externalAuthup.internalUrl
+     is the escape hatch in both cases. The subchart's own name/fullname
+     overrides are read through `index` because values.yaml deliberately does
+     not declare them (see the authup: block's comment there), which would
+     otherwise be a values-coverage false positive. */}}
+{{- if and (include "dnpm.authup.enabled" .) (not .Values.externalAuthup.internalUrl) -}}
+{{- $reason := "" -}}
+{{- if gt (len .Release.Name) 45 -}}
+{{- $reason = printf "the release name is %d characters long, so Authup's own fullname is truncated at 52 characters before it appends \"-server\"" (len .Release.Name) -}}
+{{- else if contains "authup" .Release.Name -}}
+{{- $reason = printf "the release name already contains \"authup\", so Authup names its Service %q rather than %q" (printf "%s-server" (.Release.Name | trunc 52 | trimSuffix "-")) (printf "%s-authup-server" .Release.Name) -}}
+{{- else if or (index .Values.authup "fullnameOverride") (index .Values.authup "nameOverride") -}}
+{{- $reason = "authup.fullnameOverride / authup.nameOverride change the Authup Service name" -}}
+{{- end -}}
+{{- if $reason -}}
+{{- fail (printf "dnpm-dip: %s. The backend's AUTHUP_URL is composed as %q and would point at a Service that does not exist. Set externalAuthup.internalUrl to the Authup server Service URL (http://<service>:3000), or use a shorter release name." $reason (printf "%s-authup-server" .Release.Name)) -}}
+{{- end -}}
 {{- end -}}

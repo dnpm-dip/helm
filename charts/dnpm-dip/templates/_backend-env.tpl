@@ -19,10 +19,19 @@ boolean-shaped or numeric value goes through toString | quote so an int
 default (e.g. randomData.rd: -1) renders as the string env vars require.
 */}}
 {{- define "dnpm.backend.configEnv" -}}
+{{- /* Evaluated unconditionally (not inside the `if` below) so the URL-scheme
+       assertion in dnpm.apiUrl keeps firing on every render, which is what
+       architecture.md rule 10 depends on. Only the EMISSION is conditional:
+       an empty HATEOAS_HOST is not the same as an unset one - the
+       api-gateway would advertise "" as this node's own address to peers,
+       instead of falling back to its own default. */}}
+{{- $apiUrl := include "dnpm.apiUrl" . -}}
 LOCAL_SITE: {{ printf "%s:%s" .Values.site.id .Values.site.name | quote }}
 HTTP_PORT: "9000"
 CONNECTOR_TYPE: {{ .Values.backend.connector.type | quote }}
-HATEOAS_HOST: {{ include "dnpm.apiUrl" . | quote }}
+{{- if $apiUrl }}
+HATEOAS_HOST: {{ $apiUrl | quote }}
+{{- end }}
 RD_RANDOM_DATA: {{ .Values.backend.randomData.rd | toString | quote }}
 MTB_RANDOM_DATA: {{ .Values.backend.randomData.mtb | toString | quote }}
 TZ: {{ .Values.backend.timezone | quote }}

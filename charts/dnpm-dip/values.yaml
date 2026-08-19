@@ -203,12 +203,18 @@ backend:
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Container security context. readOnlyRootFilesystem defaults to false:
-  # whether the api-gateway image tolerates a read-only root is an open
-  # design item, to be settled against the real image (DESIGN.md open item 3)
+  # -- Container security context. The api-gateway image runs as root
+  # (verified: `docker run --rm --entrypoint id ghcr.io/dnpm-dip/api-gateway:1.3.2`
+  # prints uid=0), so runAsNonRoot stays false: with runAsNonRoot=true and no
+  # runAsUser the kubelet refuses to start the container at all ("container has
+  # runAsNonRoot and image will run as root"). The hardening that does work is
+  # kept: no privilege escalation, all capabilities dropped, RuntimeDefault
+  # seccomp. readOnlyRootFilesystem is false: whether the image tolerates a
+  # read-only root is an open design item (DESIGN.md open item 3)
   containerSecurityContext:
     enabled: true
-    runAsNonRoot: true
+    runAsUser: 0
+    runAsNonRoot: false
     allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
@@ -375,8 +381,15 @@ backend:
       nginx.ingress.kubernetes.io/proxy-buffer-size: 16k
       nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
-    # -- Enable TLS for the hostname (secret <name>-tls unless extraTls overrides)
-    tls: false
+    # @schema
+    # type: [boolean, "null"]
+    # @schema
+    # -- Enable TLS for the hostname (secret <name>-tls unless extraTls
+    # overrides). null follows global.dnpm.tls, which is what every derived
+    # URL already uses; set true or false to pin it (false is the right
+    # explicit value when TLS is terminated in front of the ingress
+    # controller)
+    tls: null
     # -- Request a cert-manager certificate (adds kubernetes.io/tls-acme)
     certManager: false
     # -- Extra hosts
@@ -390,7 +403,8 @@ backend:
   route:
     # -- Create a Gateway API HTTPRoute for the backend
     enabled: false
-    # -- Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname)
+    # -- Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname;
+    # only the host survives, a public-URL path is expressed by matches below)
     hostnames: []
     # -- Gateway parentRefs
     parentRefs: []
@@ -399,20 +413,67 @@ backend:
     # @schema
     # -- HTTPRoute annotations
     annotations: {}
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    # -- Rule matches (tpl-rendered). The default expresses the same /api
+    # prefix the Ingress path does: an empty list is the Gateway API's
+    # PathPrefix "/" catch-all, which would claim every request on the shared
+    # hostname (including the portal's). Change it together with filters below
+    # for a backend on its own hostname
+    matches:
+      - path:
+          type: PathPrefix
+          value: /api
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    # -- Rule filters (tpl-rendered). The default strips the matched prefix,
+    # because the api-gateway serves at root and the /api prefix only exists
+    # externally. A backend on its own hostname (matches PathPrefix "/") needs
+    # no rewrite and can set this to []
+    filters:
+      - type: URLRewrite
+        urlRewrite:
+          path:
+            type: ReplacePrefixMatch
+            replacePrefixMatch: /
   # -- Sub-API guards for the two unauthenticated APIs nested under /api.
   # Which route wins for a path that matches both /api and a guard's more
   # specific path is controller behavior: ingress-nginx sorts locations by
   # descending path length, so the guard wins in practice, but that is a
-  # convention, not a guarantee. A separate hostname (peer2peer.hostname /
-  # etl.hostname) is the structural alternative for anyone who wants the
-  # guarantee instead of the convention.
+  # convention, not a guarantee.
+  #
+  # A SEPARATE HOSTNAME (peer2peer.hostname / etl.hostname) IS THE PRODUCTION
+  # SHAPE, for a second reason beyond ordering: with ingress-nginx the
+  # auth-tls-* annotations are compiled into the SERVER block of the hostname
+  # they appear on, not into the single location. A guard on the shared
+  # hostname can therefore make the whole host demand a client certificate,
+  # including the portal. The compose deployment works around exactly this
+  # with a server-level `ssl_verify_client optional` plus a per-location 403,
+  # which an Ingress object cannot express. This chart does not guess at
+  # controller semantics: verify on your own controller, or give the guarded
+  # sub-API its own FQDN, which is unambiguous everywhere.
+  #
+  # Cosmetic side effect of a shared hostname: each guard is its own Ingress
+  # object and claims its own "<name>-tls" secret, so one hostname can end up
+  # with three or four cert-manager orders. Point them at one certificate via
+  # extraTls, or use separate hostnames.
   peer2peer:
     # -- How the unauthenticated /api/{usecase}/peer2peer API is exposed:
-    # mtls (a dedicated route requiring a client certificate) or public
+    # mtls (a dedicated route requiring a client certificate) or public.
+    # mtls on the SHARED hostname may make the whole host require a client
+    # certificate (see the block comment above); set hostname below for the
+    # structurally safe shape
     exposure: mtls
     # -- Secret holding the DNPM CA certificate under ca.crt (required for mtls)
     clientCASecret: ""
-    # -- Hostname for the peer-to-peer route ("" = the shared hostname)
+    # -- Hostname for the peer-to-peer route ("" = the shared hostname). A
+    # dedicated FQDN is the recommended production shape for exposure=mtls
     hostname: ""
     # @schema
     # additionalProperties: true
@@ -421,13 +482,16 @@ backend:
     annotations: {}
   etl:
     # -- How the unauthenticated /api/{usecase}/etl API is exposed:
-    # mtls, basicAuth or public
+    # mtls, basicAuth or public. mtls on the SHARED hostname may make the
+    # whole host require a client certificate (see the block comment above);
+    # basicAuth is a per-location annotation and does not have that problem
     exposure: mtls
     # -- Secret holding the CA certificate that signs the ETL client cert
     clientCASecret: ""
     # -- Secret with htpasswd content for exposure=basicAuth
     basicAuthSecret: ""
-    # -- Hostname for the ETL route ("" = the shared hostname)
+    # -- Hostname for the ETL route ("" = the shared hostname). A dedicated
+    # FQDN is the recommended production shape for exposure=mtls
     hostname: ""
     # @schema
     # additionalProperties: true
@@ -531,12 +595,15 @@ portal:
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Container security context. readOnlyRootFilesystem defaults to false:
-  # whether the portal image tolerates a read-only root is an open design
-  # item (DESIGN.md open item 3), to be settled against the real image
+  # -- Container security context. The portal image runs as root (verified:
+  # `docker run --rm --entrypoint id ghcr.io/dnpm-dip/portal:1.35.0` prints
+  # uid=0), so runAsNonRoot stays false for the same reason as the backend's
+  # above. readOnlyRootFilesystem is false: whether the image tolerates a
+  # read-only root is an open design item (DESIGN.md open item 3)
   containerSecurityContext:
     enabled: true
-    runAsNonRoot: true
+    runAsUser: 0
+    runAsNonRoot: false
     allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
@@ -703,8 +770,12 @@ portal:
     # @schema
     # -- Ingress annotations (tpl-rendered)
     annotations: {}
-    # -- Enable TLS for the hostname (secret <name>-tls unless extraTls overrides)
-    tls: false
+    # @schema
+    # type: [boolean, "null"]
+    # @schema
+    # -- Enable TLS for the hostname (secret <name>-tls unless extraTls
+    # overrides). null follows global.dnpm.tls; set true or false to pin it
+    tls: null
     # -- Request a cert-manager certificate (adds kubernetes.io/tls-acme)
     certManager: false
     # -- Extra hosts
@@ -718,7 +789,8 @@ portal:
   route:
     # -- Create a Gateway API HTTPRoute for the portal
     enabled: false
-    # -- Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname)
+    # -- Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname;
+    # only the host survives, a public-URL path is expressed by matches below)
     hostnames: []
     # -- Gateway parentRefs
     parentRefs: []
@@ -727,6 +799,23 @@ portal:
     # @schema
     # -- HTTPRoute annotations
     annotations: {}
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    # -- Rule matches (tpl-rendered). [] is the Gateway API's PathPrefix "/"
+    # catch-all, which is correct for the portal: it serves the site root and
+    # the backend's route claims the more specific /api prefix. A portal under
+    # a sub-path needs its own matches plus a stripping filter
+    matches: []
+    # @schema
+    # items:
+    #   type: object
+    #   additionalProperties: true
+    # @schema
+    # -- Rule filters (tpl-rendered), e.g. a URLRewrite stripping a sub-path
+    filters: []
   diagnosticMode:
     # -- Start the container with a sleep command and disable probes (debugging)
     enabled: false
@@ -748,8 +837,14 @@ brokerProxy:
   replicaCount: 1
   # -- Broker base URL the proxy forwards to
   upstream: https://dnpm.medizin.uni-tuebingen.de
-  # -- DNS resolver for the dynamic upstream lookup ("" = omit the directive)
-  resolver: ""
+  # -- DNS resolver for the dynamic upstream lookup. Mandatory, not optional:
+  # the config resolves the broker through `proxy_pass $upstream` (see
+  # DESIGN.md 3.8 for why the dynamic form is used), and nginx never falls
+  # back to /etc/resolv.conf for a variable upstream - without a resolver
+  # every proxied request fails with "no resolver defined to resolve ...".
+  # The default is the in-cluster DNS Service; "" omits the directive, which
+  # is only correct if the upstream is a literal IP
+  resolver: kube-dns.kube-system.svc.cluster.local
   tls:
     # -- Existing Secret with the client certificate material. Keys:
     # tls.crt, tls.key and ca-chain.pem
@@ -797,20 +892,24 @@ brokerProxy:
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Pod security context. fsGroup/runAsUser 101 is the alpine nginx
-  # image's built-in "nginx" user
+  # -- Pod security context
   podSecurityContext:
     enabled: true
-    fsGroup: 101
+    fsGroup: 1000
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Container security context
+  # -- Container security context. The nginx image runs as root and does not
+  # merely prefer to: started as uid 101 (the image's built-in "nginx" user)
+  # with this chart's own rendered config it exits immediately with
+  # `mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)`,
+  # because only the master process's own directories are root-owned. Verified
+  # by running the image, not by reading it. Running as root keeps the
+  # unprivileged worker processes the image's nginx.conf already declares
   containerSecurityContext:
     enabled: true
-    runAsNonRoot: true
-    runAsUser: 101
-    runAsGroup: 101
+    runAsUser: 0
+    runAsNonRoot: false
     allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
@@ -913,10 +1012,14 @@ polling:
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Container security context
+  # -- Container security context. The polling module image runs as root
+  # (verified: `docker run --rm --entrypoint id ghcr.io/dnpm-dip/http-polling-module:1.2.0`
+  # prints uid=0), so runAsNonRoot stays false for the same reason as the
+  # backend's above
   containerSecurityContext:
     enabled: true
-    runAsNonRoot: true
+    runAsUser: 0
+    runAsNonRoot: false
     allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
@@ -1023,6 +1126,15 @@ authup:
       hostname: '{{ .Values.global.dnpm.hostname }}'
       path: /auth(/|$)(.*)
       pathType: ImplementationSpecific
+      # -- Must be set to true together with global.dnpm.tls. Unlike the
+      # hostname above, this one cannot be derived: Authup's own schema types
+      # it strictly as a boolean and its chart never tpl-renders it, so a
+      # '{{ .Values.global.dnpm.tls }}' expression here is rejected as a
+      # string at schema-validation time. validations.yaml fails the render
+      # when this chart's own routes get TLS and Authup's does not, so the
+      # mismatch (an https:// /auth URL served by a plaintext route: a dead
+      # login) cannot ship silently
+      tls: false
       # @schema
       # additionalProperties: true
       # @schema

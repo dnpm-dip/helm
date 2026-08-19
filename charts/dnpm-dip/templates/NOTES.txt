@@ -83,6 +83,28 @@ Sub-API exposure (/api/*/peer2peer and /api/*/etl carry no login of their own):
    mtls (peer2peer/etl) or basicAuth (etl) unless you have verified this node
    is not otherwise reachable.
 {{- end }}
+{{- $sharedMtls := list }}
+{{- if and (eq .Values.backend.peer2peer.exposure "mtls") (not .Values.backend.peer2peer.hostname) }}
+{{- $sharedMtls = append $sharedMtls "backend.peer2peer.hostname" }}
+{{- end }}
+{{- if and (eq .Values.backend.etl.exposure "mtls") (not .Values.backend.etl.hostname) }}
+{{- $sharedMtls = append $sharedMtls "backend.etl.hostname" }}
+{{- end }}
+{{- if $sharedMtls }}
+
+!! CHECK YOUR INGRESS CONTROLLER: exposure=mtls is configured on the SHARED
+   hostname ({{ include "dnpm.tplvalues.render" (dict "value" .Values.backend.ingress.hostname "context" $) }}).
+   With ingress-nginx the auth-tls-* annotations are compiled into the server
+   block of that hostname, not into the single location, so the guard can end
+   up demanding a client certificate from every visitor to the host - the
+   portal included. The compose deployment avoids this with a server-level
+   "ssl_verify_client optional" plus a per-location 403, which an Ingress
+   object cannot express. Verify against your controller, or give the guarded
+   sub-API its own FQDN, the structurally safe production shape:
+     {{ join " / " $sharedMtls }}
+   Related: each guard is its own Ingress and claims its own "<name>-tls"
+   secret, so this one hostname can trigger several cert-manager orders.
+{{- end }}
 {{- else }}
 
 Sub-API exposure: backend.ingress is disabled, so /api/*/peer2peer and

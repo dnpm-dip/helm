@@ -180,13 +180,21 @@
                   "required": [],
                   "title": "pathType",
                   "type": "string"
+                },
+                "tls": {
+                  "default": false,
+                  "description": "Must be set to true together with global.dnpm.tls. Unlike the\nhostname above, this one cannot be derived: Authup's own schema types\nit strictly as a boolean and its chart never tpl-renders it, so a\n'{{ .Values.global.dnpm.tls }}' expression here is rejected as a\nstring at schema-validation time. validations.yaml fails the render\nwhen this chart's own routes get TLS and Authup's does not, so the\nmismatch (an https:// /auth URL served by a plaintext route: a dead\nlogin) cannot ship silently",
+                  "required": [],
+                  "title": "tls",
+                  "type": "boolean"
                 }
               },
               "required": [
                 "enabled",
                 "hostname",
                 "path",
-                "pathType"
+                "pathType",
+                "tls"
               ],
               "title": "ingress"
             },
@@ -354,7 +362,7 @@
         },
         "containerSecurityContext": {
           "additionalProperties": true,
-          "description": "Container security context. readOnlyRootFilesystem defaults to false:\nwhether the api-gateway image tolerates a read-only root is an open\ndesign item, to be settled against the real image (DESIGN.md open item 3)",
+          "description": "Container security context. The api-gateway image runs as root\n(verified: `docker run --rm --entrypoint id ghcr.io/dnpm-dip/api-gateway:1.3.2`\nprints uid=0), so runAsNonRoot stays false: with runAsNonRoot=true and no\nrunAsUser the kubelet refuses to start the container at all (\"container has\nrunAsNonRoot and image will run as root\"). The hardening that does work is\nkept: no privilege escalation, all capabilities dropped, RuntimeDefault\nseccomp. readOnlyRootFilesystem is false: whether the image tolerates a\nread-only root is an open design item (DESIGN.md open item 3)",
           "properties": {
             "allowPrivilegeEscalation": {
               "default": false,
@@ -399,10 +407,16 @@
               "type": "boolean"
             },
             "runAsNonRoot": {
-              "default": true,
+              "default": false,
               "required": [],
               "title": "runAsNonRoot",
               "type": "boolean"
+            },
+            "runAsUser": {
+              "default": 0,
+              "required": [],
+              "title": "runAsUser",
+              "type": "integer"
             },
             "seccompProfile": {
               "additionalProperties": false,
@@ -423,6 +437,7 @@
           },
           "required": [
             "enabled",
+            "runAsUser",
             "runAsNonRoot",
             "allowPrivilegeEscalation",
             "capabilities",
@@ -530,14 +545,14 @@
             },
             "exposure": {
               "default": "mtls",
-              "description": "How the unauthenticated /api/{usecase}/etl API is exposed:\nmtls, basicAuth or public",
+              "description": "How the unauthenticated /api/{usecase}/etl API is exposed:\nmtls, basicAuth or public. mtls on the SHARED hostname may make the\nwhole host require a client certificate (see the block comment above);\nbasicAuth is a per-location annotation and does not have that problem",
               "required": [],
               "title": "exposure",
               "type": "string"
             },
             "hostname": {
               "default": "",
-              "description": "Hostname for the ETL route (\"\" = the shared hostname)",
+              "description": "Hostname for the ETL route (\"\" = the shared hostname). A dedicated\nFQDN is the recommended production shape for exposure=mtls",
               "required": [],
               "title": "hostname",
               "type": "string"
@@ -802,11 +817,14 @@
               "type": "string"
             },
             "tls": {
-              "default": false,
-              "description": "Enable TLS for the hostname (secret \u003cname\u003e-tls unless extraTls overrides)",
+              "default": "null",
+              "description": "Enable TLS for the hostname (secret \u003cname\u003e-tls unless extraTls\noverrides). null follows global.dnpm.tls, which is what every derived\nURL already uses; set true or false to pin it (false is the right\nexplicit value when TLS is terminated in front of the ingress\ncontroller)",
               "required": [],
               "title": "tls",
-              "type": "boolean"
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           },
           "required": [
@@ -815,7 +833,6 @@
             "path",
             "pathType",
             "ingressClassName",
-            "tls",
             "certManager",
             "extraHosts",
             "extraPaths",
@@ -1049,7 +1066,7 @@
         },
         "peer2peer": {
           "additionalProperties": false,
-          "description": "Sub-API guards for the two unauthenticated APIs nested under /api.\nWhich route wins for a path that matches both /api and a guard's more\nspecific path is controller behavior: ingress-nginx sorts locations by\ndescending path length, so the guard wins in practice, but that is a\nconvention, not a guarantee. A separate hostname (peer2peer.hostname /\netl.hostname) is the structural alternative for anyone who wants the\nguarantee instead of the convention.",
+          "description": "Sub-API guards for the two unauthenticated APIs nested under /api.\nWhich route wins for a path that matches both /api and a guard's more\nspecific path is controller behavior: ingress-nginx sorts locations by\ndescending path length, so the guard wins in practice, but that is a\nconvention, not a guarantee.\n\nA SEPARATE HOSTNAME (peer2peer.hostname / etl.hostname) IS THE PRODUCTION\nSHAPE, for a second reason beyond ordering: with ingress-nginx the\nauth-tls-* annotations are compiled into the SERVER block of the hostname\nthey appear on, not into the single location. A guard on the shared\nhostname can therefore make the whole host demand a client certificate,\nincluding the portal. The compose deployment works around exactly this\nwith a server-level `ssl_verify_client optional` plus a per-location 403,\nwhich an Ingress object cannot express. This chart does not guess at\ncontroller semantics: verify on your own controller, or give the guarded\nsub-API its own FQDN, which is unambiguous everywhere.\n\nCosmetic side effect of a shared hostname: each guard is its own Ingress\nobject and claims its own \"\u003cname\u003e-tls\" secret, so one hostname can end up\nwith three or four cert-manager orders. Point them at one certificate via\nextraTls, or use separate hostnames.",
           "properties": {
             "annotations": {
               "additionalProperties": true,
@@ -1066,14 +1083,14 @@
             },
             "exposure": {
               "default": "mtls",
-              "description": "How the unauthenticated /api/{usecase}/peer2peer API is exposed:\nmtls (a dedicated route requiring a client certificate) or public",
+              "description": "How the unauthenticated /api/{usecase}/peer2peer API is exposed:\nmtls (a dedicated route requiring a client certificate) or public.\nmtls on the SHARED hostname may make the whole host require a client\ncertificate (see the block comment above); set hostname below for the\nstructurally safe shape",
               "required": [],
               "title": "exposure",
               "type": "string"
             },
             "hostname": {
               "default": "",
-              "description": "Hostname for the peer-to-peer route (\"\" = the shared hostname)",
+              "description": "Hostname for the peer-to-peer route (\"\" = the shared hostname). A\ndedicated FQDN is the recommended production shape for exposure=mtls",
               "required": [],
               "title": "hostname",
               "type": "string"
@@ -1380,14 +1397,34 @@
               "title": "enabled",
               "type": "boolean"
             },
+            "filters": {
+              "description": "Rule filters (tpl-rendered). The default strips the matched prefix,\nbecause the api-gateway serves at root and the /api prefix only exists\nexternally. A backend on its own hostname (matches PathPrefix \"/\") needs\nno rewrite and can set this to []",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "filters"
+            },
             "hostnames": {
-              "description": "Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname)",
+              "description": "Route hostnames ([] = derived from backend.publicUrl / global.dnpm.hostname;\nonly the host survives, a public-URL path is expressed by matches below)",
               "items": {
                 "required": []
               },
               "required": [],
               "title": "hostnames",
               "type": "array"
+            },
+            "matches": {
+              "description": "Rule matches (tpl-rendered). The default expresses the same /api\nprefix the Ingress path does: an empty list is the Gateway API's\nPathPrefix \"/\" catch-all, which would claim every request on the shared\nhostname (including the portal's). Change it together with filters below\nfor a backend on its own hostname",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "matches"
             },
             "parentRefs": {
               "description": "Gateway parentRefs",
@@ -1675,7 +1712,7 @@
         },
         "containerSecurityContext": {
           "additionalProperties": true,
-          "description": "Container security context",
+          "description": "Container security context. The nginx image runs as root and does not\nmerely prefer to: started as uid 101 (the image's built-in \"nginx\" user)\nwith this chart's own rendered config it exits immediately with\n`mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)`,\nbecause only the master process's own directories are root-owned. Verified\nby running the image, not by reading it. Running as root keeps the\nunprivileged worker processes the image's nginx.conf already declares",
           "properties": {
             "allowPrivilegeEscalation": {
               "default": false,
@@ -1719,20 +1756,14 @@
               "title": "readOnlyRootFilesystem",
               "type": "boolean"
             },
-            "runAsGroup": {
-              "default": 101,
-              "required": [],
-              "title": "runAsGroup",
-              "type": "integer"
-            },
             "runAsNonRoot": {
-              "default": true,
+              "default": false,
               "required": [],
               "title": "runAsNonRoot",
               "type": "boolean"
             },
             "runAsUser": {
-              "default": 101,
+              "default": 0,
               "required": [],
               "title": "runAsUser",
               "type": "integer"
@@ -1756,9 +1787,8 @@
           },
           "required": [
             "enabled",
-            "runAsNonRoot",
             "runAsUser",
-            "runAsGroup",
+            "runAsNonRoot",
             "allowPrivilegeEscalation",
             "capabilities",
             "seccompProfile",
@@ -1908,7 +1938,7 @@
         },
         "podSecurityContext": {
           "additionalProperties": true,
-          "description": "Pod security context. fsGroup/runAsUser 101 is the alpine nginx\nimage's built-in \"nginx\" user",
+          "description": "Pod security context",
           "properties": {
             "enabled": {
               "default": true,
@@ -1917,7 +1947,7 @@
               "type": "boolean"
             },
             "fsGroup": {
-              "default": 101,
+              "default": 1000,
               "required": [],
               "title": "fsGroup",
               "type": "integer"
@@ -1969,8 +1999,8 @@
           "type": "integer"
         },
         "resolver": {
-          "default": "",
-          "description": "DNS resolver for the dynamic upstream lookup (\"\" = omit the directive)",
+          "default": "kube-dns.kube-system.svc.cluster.local",
+          "description": "DNS resolver for the dynamic upstream lookup. Mandatory, not optional:\nthe config resolves the broker through `proxy_pass $upstream` (see\nDESIGN.md 3.8 for why the dynamic form is used), and nginx never falls\nback to /etc/resolv.conf for a variable upstream - without a resolver\nevery proxied request fails with \"no resolver defined to resolve ...\".\nThe default is the in-cluster DNS Service; \"\" omits the directive, which\nis only correct if the upstream is a literal IP",
           "required": [],
           "title": "resolver",
           "type": "string"
@@ -2329,7 +2359,7 @@
         },
         "containerSecurityContext": {
           "additionalProperties": true,
-          "description": "Container security context",
+          "description": "Container security context. The polling module image runs as root\n(verified: `docker run --rm --entrypoint id ghcr.io/dnpm-dip/http-polling-module:1.2.0`\nprints uid=0), so runAsNonRoot stays false for the same reason as the\nbackend's above",
           "properties": {
             "allowPrivilegeEscalation": {
               "default": false,
@@ -2374,10 +2404,16 @@
               "type": "boolean"
             },
             "runAsNonRoot": {
-              "default": true,
+              "default": false,
               "required": [],
               "title": "runAsNonRoot",
               "type": "boolean"
+            },
+            "runAsUser": {
+              "default": 0,
+              "required": [],
+              "title": "runAsUser",
+              "type": "integer"
             },
             "seccompProfile": {
               "additionalProperties": false,
@@ -2398,6 +2434,7 @@
           },
           "required": [
             "enabled",
+            "runAsUser",
             "runAsNonRoot",
             "allowPrivilegeEscalation",
             "capabilities",
@@ -2706,7 +2743,7 @@
         },
         "containerSecurityContext": {
           "additionalProperties": true,
-          "description": "Container security context. readOnlyRootFilesystem defaults to false:\nwhether the portal image tolerates a read-only root is an open design\nitem (DESIGN.md open item 3), to be settled against the real image",
+          "description": "Container security context. The portal image runs as root (verified:\n`docker run --rm --entrypoint id ghcr.io/dnpm-dip/portal:1.35.0` prints\nuid=0), so runAsNonRoot stays false for the same reason as the backend's\nabove. readOnlyRootFilesystem is false: whether the image tolerates a\nread-only root is an open design item (DESIGN.md open item 3)",
           "properties": {
             "allowPrivilegeEscalation": {
               "default": false,
@@ -2751,10 +2788,16 @@
               "type": "boolean"
             },
             "runAsNonRoot": {
-              "default": true,
+              "default": false,
               "required": [],
               "title": "runAsNonRoot",
               "type": "boolean"
+            },
+            "runAsUser": {
+              "default": 0,
+              "required": [],
+              "title": "runAsUser",
+              "type": "integer"
             },
             "seccompProfile": {
               "additionalProperties": false,
@@ -2775,6 +2818,7 @@
           },
           "required": [
             "enabled",
+            "runAsUser",
             "runAsNonRoot",
             "allowPrivilegeEscalation",
             "capabilities",
@@ -3043,11 +3087,14 @@
               "type": "string"
             },
             "tls": {
-              "default": false,
-              "description": "Enable TLS for the hostname (secret \u003cname\u003e-tls unless extraTls overrides)",
+              "default": "null",
+              "description": "Enable TLS for the hostname (secret \u003cname\u003e-tls unless extraTls\noverrides). null follows global.dnpm.tls; set true or false to pin it",
               "required": [],
               "title": "tls",
-              "type": "boolean"
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           },
           "required": [
@@ -3056,7 +3103,6 @@
             "path",
             "pathType",
             "ingressClassName",
-            "tls",
             "certManager",
             "extraHosts",
             "extraPaths",
@@ -3427,14 +3473,34 @@
               "title": "enabled",
               "type": "boolean"
             },
+            "filters": {
+              "description": "Rule filters (tpl-rendered), e.g. a URLRewrite stripping a sub-path",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "filters"
+            },
             "hostnames": {
-              "description": "Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname)",
+              "description": "Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname;\nonly the host survives, a public-URL path is expressed by matches below)",
               "items": {
                 "required": []
               },
               "required": [],
               "title": "hostnames",
               "type": "array"
+            },
+            "matches": {
+              "description": "Rule matches (tpl-rendered). [] is the Gateway API's PathPrefix \"/\"\ncatch-all, which is correct for the portal: it serves the site root and\nthe backend's route claims the more specific /api prefix. A portal under\na sub-path needs its own matches plus a stripping filter",
+              "items": {
+                "additionalProperties": true,
+                "required": [],
+                "type": "object"
+              },
+              "required": [],
+              "title": "matches"
             },
             "parentRefs": {
               "description": "Gateway parentRefs",

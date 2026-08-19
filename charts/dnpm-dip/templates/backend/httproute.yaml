@@ -7,6 +7,5 @@
   "serviceName" (include "dnpm.backend.fullname" .)
   "servicePort" .Values.backend.service.ports.http
   "publicUrl" (include "dnpm.apiUrl" .)
-  "rewritePrefix" "/"
 ) }}
 {{- end }}

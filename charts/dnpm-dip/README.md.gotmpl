@@ -66,12 +66,17 @@ backend:
       baseUrl: https://broker.dnpm.example.org
   ingress:
     enabled: true
+    # tls is unset above: it follows global.dnpm.tls, like every derived URL
+  # a dedicated FQDN per mTLS guard, so a client-certificate requirement can
+  # never spill onto the portal's hostname (see "Protecting the sub-APIs")
   peer2peer:
     exposure: mtls
     clientCASecret: dnpm-ca
+    hostname: peer2peer.dnpm.example.org
   etl:
     exposure: mtls
     clientCASecret: dnpm-ca
+    hostname: etl.dnpm.example.org
 
 # an explicit broker.baseUrl above means this site does not need the chart's
 # own outbound mTLS forward proxy
@@ -91,6 +96,8 @@ authup:
   server:
     ingress:
       enabled: true   # required whenever backend/portal ingress is enabled
+      tls: true       # Authup types this as a boolean and cannot inherit
+                      # global.dnpm.tls; a mismatch fails the render
 ```
 
 ## URL derivation: one hostname drives everything
@@ -105,6 +112,15 @@ every other URL from it:
 - the portal's browser-facing API and Authup URLs, and the Authup origin
   appended to Authup's trusted origins so the portal's login round-trip works
   out of the box
+
+`global.dnpm.tls` drives more than the scheme: `backend.ingress.tls` and
+`portal.ingress.tls` are unset (`null`) by default and follow it, so an
+`https://` node does not need the same boolean repeated per route. Pin either
+one to `true`/`false` to diverge (`false` is right when TLS is terminated in
+front of the ingress controller). Authup's own `server.ingress.tls` is the
+one that cannot follow it: its chart types the value strictly as a boolean
+and never tpl-renders it, so set it explicitly - the render fails if it
+disagrees with this chart's routes.
 
 Each derived URL has its own override for a site that does not put every
 component behind one path on one hostname: `backend.publicUrl`,
@@ -133,6 +149,32 @@ render rather than deploying an unprotected route. `backend.ingress.enabled=fals
 takes both sub-APIs off the public internet entirely (fine for
 `connector.type=peer2peer` peers reached over a private network, or a
 polling-only node).
+
+### Give an mTLS guard its own hostname
+
+`backend.peer2peer.hostname` / `backend.etl.hostname` put the guarded sub-API
+on its own FQDN, and that is the production shape for `exposure: mtls`, for
+two reasons:
+
+1. **Client-certificate scope.** With ingress-nginx the `auth-tls-*`
+   annotations are compiled into the *server* block of the hostname they
+   appear on, not into the single location. A guard sharing the portal's
+   hostname can therefore make the whole host demand a client certificate.
+   The compose deployment works around exactly this with a server-level
+   `ssl_verify_client optional` plus a per-location `403`, which an Ingress
+   object cannot express. This chart does not guess at controller semantics:
+   verify on your own controller, or use a separate hostname, which is
+   unambiguous everywhere. The chart prints the same warning in its NOTES
+   whenever `mtls` is used without a separate hostname.
+2. **Route ordering.** Which route wins between `/api` and the more specific
+   guard path is controller behavior (ingress-nginx sorts locations
+   longest-first). A separate hostname makes it structural rather than
+   conventional.
+
+A cosmetic third effect of sharing one hostname: every guard is its own
+Ingress object and claims its own `<name>-tls` secret, so one hostname can
+end up with three or four cert-manager orders. Point them at a single
+certificate through `extraTls` if you keep them on one host.
 
 ## The Authup dependency
 

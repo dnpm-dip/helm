@@ -14,14 +14,28 @@ two can never diverge.
 
 {{/*
 Whether the chart-managed certificate Secret renders: only when no
-existingSecret is set and at least one inline PEM value is provided. A
-broker-connected node with neither is caught by validations.yaml before it
-matters; a node that is not on the broker (brokerProxy.enabled=false) never
-reaches this template at all.
+existingSecret is set and ALL THREE inline PEM values are provided. All three
+together, because the nginx config references all three paths
+(proxy_ssl_certificate, proxy_ssl_certificate_key,
+proxy_ssl_trusted_certificate) and a partially filled Secret renders empty
+tls.crt/tls.key/ca-chain.pem keys that nginx rejects at startup - a crash loop
+whose cause is a values file, not the cluster. A node with none of them is
+caught by validations.yaml; a node that is not on the broker
+(brokerProxy.enabled=false) never reaches this template at all.
 */}}
 {{- define "dnpm.brokerProxy.renderSecret" -}}
 {{- if not .Values.brokerProxy.tls.existingSecret -}}
-{{- if or .Values.brokerProxy.tls.clientCert .Values.brokerProxy.tls.clientKey .Values.brokerProxy.tls.caChain -}}
+{{- $keys := dict "clientCert" .Values.brokerProxy.tls.clientCert "clientKey" .Values.brokerProxy.tls.clientKey "caChain" .Values.brokerProxy.tls.caChain -}}
+{{- $missing := list -}}
+{{- range $name := (keys $keys | sortAlpha) -}}
+{{- if not (get $keys $name) -}}
+{{- $missing = append $missing (printf "brokerProxy.tls.%s" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if lt (len $missing) 3 -}}
+{{- if $missing -}}
+{{- fail (printf "dnpm-dip: the broker proxy certificate needs brokerProxy.tls.clientCert, clientKey and caChain together; missing: %s. Use brokerProxy.tls.existingSecret to supply them from a Secret you manage." (join ", " $missing)) -}}
+{{- end -}}
 true
 {{- end -}}
 {{- end -}}

@@ -6,11 +6,24 @@ and validations.yaml already fails the render before this template is
 reached if exposure is neither mtls nor public, or if mtls is missing its CA
 secret. The path is more specific than /api's own path (three capture
 groups instead of two: usecase, an optional slash, and the remainder), and
-the rewrite target restores it on the backend, which serves at root.
+the rewrite target restores it on the backend, which serves at root:
+"$2$3" rather than "/$3" reproduces the request as sent, so /api/rd/peer2peer
+stays /rd/peer2peer instead of gaining a trailing slash.
+
+This is a SEPARATE Ingress object from the general /api route, so it does not
+inherit that route's annotations: the proxy timeouts and body/buffer sizes are
+carried over explicitly below, or a federated query arriving here would fall
+back to ingress-nginx's 60s default while the same query on /api gets 300s.
 */}}
 {{- if and .Values.backend.ingress.enabled (eq .Values.backend.peer2peer.exposure "mtls") }}
+{{- $carried := pick (.Values.backend.ingress.annotations | default dict)
+  "nginx.ingress.kubernetes.io/proxy-body-size"
+  "nginx.ingress.kubernetes.io/proxy-buffer-size"
+  "nginx.ingress.kubernetes.io/proxy-read-timeout"
+  "nginx.ingress.kubernetes.io/proxy-send-timeout"
+-}}
 {{- $exposureAnnotations := dict
-  "nginx.ingress.kubernetes.io/rewrite-target" "/$1/peer2peer/$3"
+  "nginx.ingress.kubernetes.io/rewrite-target" "/$1/peer2peer$2$3"
   "nginx.ingress.kubernetes.io/auth-tls-secret" (printf "%s/%s" (include "dnpm.namespace" $) (include "dnpm.tplvalues.render" (dict "value" .Values.backend.peer2peer.clientCASecret "context" $)))
   "nginx.ingress.kubernetes.io/auth-tls-verify-client" "on"
   "nginx.ingress.kubernetes.io/auth-tls-verify-depth" "1"
@@ -22,7 +35,7 @@ the rewrite target restores it on the backend, which serves at root.
   "ingressClassName" .Values.backend.ingress.ingressClassName
   "tls" .Values.backend.ingress.tls
   "certManager" .Values.backend.ingress.certManager
-  "annotations" (merge (deepCopy .Values.backend.peer2peer.annotations) $exposureAnnotations)
+  "annotations" (merge (deepCopy .Values.backend.peer2peer.annotations) $exposureAnnotations $carried)
   "extraHosts" list
   "extraPaths" list
   "extraTls" list
