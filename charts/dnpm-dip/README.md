@@ -24,11 +24,15 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 ## Installing
 
 ```bash
-helm install my-node oci://ghcr.io/dnpm-dip/helm/dnpm-dip --version 0.1.0
+helm install my-node oci://ghcr.io/dnpm-dip/helm/dnpm-dip
 # or
 helm repo add dnpm-dip https://dnpm-dip.github.io/helm
 helm install my-node dnpm-dip/dnpm-dip
 ```
+
+Both commands install the latest published chart version. This chart is
+pre-1.0 (see the note above): pin an explicit `--version` in production
+rather than tracking latest.
 
 `site.id` and `site.name` are required on every install: together they
 compose `LOCAL_SITE`, the identifier the DNPM broker uses for this node.
