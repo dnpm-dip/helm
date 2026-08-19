@@ -1,0 +1,501 @@
+# DNPM:DIP Helm Chart Repository — Design
+
+Status: draft for review. Distilled from `dnpm-dip/deployment` (the reference
+docker-compose deployment, v1.2.1), the image contracts of
+`dnpm-dip/api-gateway`, `dnpm-dip/portal` and `dnpm-dip/http-polling-module`,
+and the repo/chart conventions proven in `authup/helm`. Every decision below
+cites its evidence.
+
+The chart translates one DNPM:DIP node from compose to Kubernetes. It is not a
+re-imagination: the compose file is the specification of what a working node
+looks like, and every deviation from it is listed with a reason.
+
+## 1. Goals and constraints
+
+1. **`dnpm-dip/deployment` parity, minus the parts Kubernetes already owns.**
+   The compose stack is six services: `backend` (api-gateway), `portal`,
+   `authup`, `mysql`, `nginx` (reverse *and* forward proxy) and an optional
+   `polling_module`. The chart keeps every workload that carries application
+   behavior and dissolves the reverse-proxy half of nginx into Ingress
+   resources. The forward-proxy half survives as a pod, because outbound
+   client-certificate mTLS has no Kubernetes-native equivalent.
+2. **One chart, one node.** `charts/dnpm-dip` installs a complete site: API
+   gateway, portal, an optional Authup, and the optional broker/polling
+   plumbing. A DNPM:DIP site is deployed as a unit and its components are
+   configured almost entirely from each other's URLs, so splitting them across
+   charts would export that wiring to the operator.
+3. **The backend is stateful; the portal is not.** The api-gateway keeps
+   records, logs and the HGNC gene set on `/dnpm_data`
+   (`docker-compose.yml`'s `backend-data` volume). It therefore runs as a
+   single replica against a RWO PVC with a `Recreate` strategy, and
+   `replicaCount > 1` is a hard render failure rather than a silent
+   split-brain. The portal is a stateless Nuxt SSR server and scales freely.
+4. **Env-first configuration, with a bounded config-file exception.** The
+   api-gateway entrypoint hard-wires three file paths inside `$CONFIG_DIR`
+   (`production.conf`, `logback.xml`, `config.xml`), so unlike `authup/helm`
+   this chart cannot be purely env-driven. The exception is scoped: only the
+   connector block of `config.xml` is modelled as structured values; every
+   other file is a shipped default plus a raw override plus
+   `existingConfigMap`.
+5. **Authup is a dependency, not a copy.** `authup/helm` already solves the
+   IdP: secrets, database, migrations, ingress, probes. This chart declares a
+   conditional subchart dependency and wires it, rather than re-templating an
+   Authup Deployment as compose does.
+6. **Solo-maintainable repo, identical to `authup/helm`.** release-please owns
+   versions, helm-docs and helm-schema generate the README and JSON schema
+   under CI drift gates, `ct` lints and installs on kind, hevi publishes to
+   `gh-pages` and `oci://ghcr.io/dnpm-dip/helm`, and every step is runnable
+   locally through the Makefile.
+
+## 2. Repository layout
+
+```
+dnpm-dip/helm
+├── charts/dnpm-dip/
+│   ├── Chart.yaml               # apiVersion v2, one conditional dependency (authup)
+│   ├── values.yaml              # "# --" helm-docs comments + "# @schema" blocks
+│   ├── values.schema.json       # GENERATED (dadav/helm-schema), drift-gated
+│   ├── README.md                # GENERATED (helm-docs), drift-gated
+│   ├── README.md.gotmpl
+│   ├── BREAKING.md              # value-migration ledger for the 0.x line
+│   ├── CHANGELOG.md             # release-please owned
+│   ├── .helmignore
+│   ├── ci/                      # ct install scenario matrix (one install per file)
+│   │   ├── default-values.yaml          # authup subchart + built-in postgres
+│   │   ├── external-authup-values.yaml  # authup.enabled=false + fixture IdP
+│   │   ├── broker-values.yaml           # forward proxy + polling module
+│   │   ├── peer2peer-values.yaml        # connector type peer2peer + peer list
+│   │   └── headless-values.yaml         # portal.enabled=false (API-only node)
+│   ├── ci/manifests/            # fixtures pre-applied before ct install
+│   └── templates/
+│       ├── _helpers.tpl         # names, labels, images, tplvalues, affinity, securityContext
+│       ├── _secrets.tpl         # lookup-or-generate + existingSecret resolution
+│       ├── _urls.tpl            # baseUrl / route derivation + post-render scheme asserts
+│       ├── _ingress.tpl         # shared Ingress + HTTPRoute renderers
+│       ├── _backend-env.tpl     # configEnv map + secretEnv list + shared volumes
+│       ├── _portal-env.tpl      # portal configEnv map
+│       ├── _authup.tpl          # subchart service/secret coordinates + external Authup
+│       ├── validations.yaml     # render-nothing fail-fast guards
+│       ├── serviceaccount.yaml
+│       ├── extra-list.yaml      # extraDeploy passthrough
+│       ├── NOTES.txt
+│       ├── backend/             # api-gateway: deployment, service, pvc, secret,
+│       │                        # configmap-env, configmap-config, ingress,
+│       │                        # ingress-peer2peer, ingress-etl, httproute,
+│       │                        # pdb, networkpolicy
+│       ├── portal/              # deployment, service, configmap-env, ingress,
+│       │                        # httproute, hpa, pdb, networkpolicy
+│       ├── broker-proxy/        # nginx forward proxy: deployment, service,
+│       │                        # configmap, secret
+│       └── polling/             # HttpPollingModule: deployment, configmap
+├── .github/
+│   ├── configs/{ct.yaml, lintconf.yaml}
+│   └── workflows/{lint-test.yaml, release.yaml}
+├── release-please-config.json + .release-please-manifest.json
+├── renovate.json
+├── Makefile                     # docs / schema / lint / template / coverage == CI
+├── scripts/check-values-coverage.py
+├── AGENTS.md + CLAUDE.md + .agents/*.md
+├── CONTRIBUTING.md
+├── LICENSE                      # MIT, matching the dnpm-dip org's images
+└── README.md
+```
+
+Single chart today; the `charts/` layout is what `ct`, chart-releaser/hevi,
+helm-docs and renovate assume, and it leaves room for a future
+`charts/central-data-node` (the CCDN/MVH reporting service, which has its own
+deployment repo and is a single JVM workload).
+
+## 3. Chart architecture
+
+### 3.1 Workloads
+
+| Template dir | Workload | Image | Port | Kind |
+|---|---|---|---|---|
+| `backend/` | API gateway | `ghcr.io/dnpm-dip/api-gateway` | 9000 | Deployment, 1 replica, `Recreate`, PVC |
+| `portal/` | Portal (Nuxt SSR) | `ghcr.io/dnpm-dip/portal` | 3000 | Deployment, N replicas, HPA |
+| `broker-proxy/` | Forward proxy | `nginx` | 9010 (+ intake) | Deployment, optional |
+| `polling/` | HttpPollingModule | `ghcr.io/dnpm-dip/http-polling-module` | — | Deployment, optional |
+| (dependency) | Authup server-core | `authup/authup` | 3000 | `authup/helm`, conditional |
+
+Per-component template directories with near-duplicate deployment skeletons,
+as in `authup/helm`: the DRY role-loop is a known dead end (authentik built and
+reverted it, PR #163).
+
+**Container ports are fixed, not values.** The portal entrypoint force-exports
+`HOST=0.0.0.0` and `PORT=3000`; the api-gateway image defaults `HTTP_PORT=9000`
+and its `HEALTHCHECK` hardcodes `127.0.0.1:9000`. The chart surfaces Service
+ports only. (`HTTP_PORT` remains overridable through `backend.extraEnvVars` for
+anyone who needs it, but the probes follow the value.)
+
+**Probes.** The api-gateway's own healthcheck is
+`GET /peer2peer/status` on 9000 — the chart reuses that path for readiness and
+liveness, with a generous `startupProbe` (JVM boot, catalog loading and the
+HGNC gene-set fetch happen before the first response). The portal gets a plain
+TCP/HTTP `/` probe.
+
+### 3.2 Naming, labels, multi-release
+
+Vendored bitnami-compatible helpers (`dnpm.fullname`, `dnpm.labels`,
+`dnpm.matchLabels`, `dnpm.images.image`, `dnpm.tplvalues.render`). Component
+fullnames truncate the base **before** suffixing (`trunc 52` then `-backend` /
+`-portal` / `-broker-proxy`), so a long release name cannot collapse every
+resource onto one name. Selectors are minimal and immutable: name + instance +
+component; `commonLabels`/`podLabels` never leak into a selector.
+
+### 3.3 Config model: env for behavior, files for what the image demands
+
+`entrypoint.sh` of the api-gateway image maps env to JVM system properties:
+
+| Env | Property | Chart source |
+|---|---|---|
+| `LOCAL_SITE` | `dnpm.dip.site` | `site.id` + `site.name` |
+| `HATEOAS_HOST` | `dnpm.dip.rest.api.baseurl` | derived: `<baseUrl>/api` |
+| `AUTHUP_URL` | `dnpm.dip.authup.url` | derived, credential injected at runtime (§3.5) |
+| `CONNECTOR_TYPE` | `dnpm.dip.connector.type` | `backend.connector.type` |
+| `APPLICATION_SECRET` | `play.http.secret.key` | chart-managed Secret (§3.4) |
+| `RD_RANDOM_DATA` / `MTB_RANDOM_DATA` | query data generators | `backend.randomData.*`, default `-1` |
+| `HTTP_PORT`, `CONFIG_DIR`, `DATA_DIR`, `PID_FILE` | — | fixed by the chart |
+
+plus env read by the application itself: `HGNC_GENESET_URL`, `TZ`,
+`ACTIVE_FEDERATED_QUERY_USE_CASES`.
+
+Three files must exist under `/dnpm_config`, because the entrypoint passes
+their paths unconditionally:
+
+- **`config.xml`** — the only file worth modelling. Values:
+  `backend.connector.type` (`broker` | `peer2peer`), `backend.connector.broker.baseUrl`
+  (**derived** from the in-chart broker proxy Service when it is enabled),
+  `updatePeriodMinutes`, `timeoutSeconds`, and `backend.connector.peers[]`
+  (`{id, name, baseUrl}`) for the peer-to-peer topology.
+- **`production.conf`** — shipped as the upstream template's content with two
+  knobs (`backend.play.maxMemoryBuffer`, `backend.play.allowedHosts`; CORS
+  stays as upstream ships it).
+- **`logback.xml`** — shipped with the **console appender only**. The compose
+  default also writes a rolling file into the data volume, which in Kubernetes
+  means logs that no log collector sees and a PVC that fills up. File logging
+  becomes `backend.logging.file.enabled`.
+
+Each of the three accepts a raw string override (`backend.config.configXml`,
+`.productionConf`, `.logbackXml`) and the whole directory can be replaced with
+`backend.existingConfigMap`. Anything beyond that is out of scope — the chart
+does not mirror the application's config schema (Authelia's 714-line configMap
+treadmill is the cautionary tale).
+
+### 3.4 Secret management
+
+Nothing sensitive is ever rendered as a pod env literal or into a ConfigMap.
+
+- **`APPLICATION_SECRET`** (Play's `http.secret.key`, signs session and CSRF
+  cookies) uses lookup-or-generate with `helm.sh/resource-policy: keep`. This
+  is a real fix rather than parity: the image's
+  `ENV APPLICATION_SECRET="$(head -c 64 /dev/urandom | base64)"` is not shell
+  evaluated, so it is a *fixed literal string* shared by every container that
+  does not override it, and `docker-compose.yml` never overrides it.
+- **Authup system-client secret** — see §3.5, injected by reference, never
+  copied into this chart's values or ConfigMaps.
+- **Broker client certificate, key and CA chain** live in a Secret
+  (`brokerProxy.tls.existingSecret`, or inline PEM values that land in a
+  chart-managed Secret). The CA chain and the DNPM CA certificate are not
+  secret, but keeping them in one object keeps the mount simple.
+- The generated-credential caveat from `authup/helm` carries over verbatim:
+  `lookup` is inert under `helm template` and ArgoCD, so GitOps users must set
+  values explicitly or use `existingSecret`. NOTES and the README say so.
+
+### 3.5 Authup — the subchart dependency
+
+```yaml
+authup:
+  enabled: true          # Chart.yaml condition
+  adminConsole:
+    enabled: false       # the DNPM portal is the console
+  auth:
+    systemClientEnabled: true
+externalAuthup:
+  url: ""                # browser-facing URL when authup.enabled=false
+  internalUrl: ""        # in-cluster URL for the backend and portal SSR
+  clientId: system
+  existingSecret: ""     # secret holding the system client secret
+  existingSecretKey: system-client-secret
+```
+
+The backend authenticates to Authup as the built-in **system client**:
+compose passes `AUTHUP_URL=client://system:${AUTHUP_SECRET}@http://authup:3000`
+(commit `28c9c4f`, "migrated to client auth"). That single env carries the
+credential inline, which would normally force the chart to copy the secret into
+its own env ConfigMap.
+
+It does not. The chart declares the credential as a normal `secretKeyRef` and
+lets Kubernetes compose the URL:
+
+```yaml
+- name: DNPM_AUTHUP_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef: { name: <authup secret>, key: system-client-secret }
+- name: AUTHUP_URL
+  value: "client://system:$(DNPM_AUTHUP_CLIENT_SECRET)@http://<authup svc>:3000"
+```
+
+`$(VAR)` expansion in `env[].value` is core Kubernetes behavior, so the secret
+never leaves the Secret object, and the value can never drift from what the
+Authup chart actually provisioned (which, with lookup-or-generate, this chart
+cannot know at render time).
+
+Cross-chart wiring uses `global.dnpm.*` — the only values a subchart and a
+parent can share. The parent's `values.yaml` pre-wires the dependency with
+tpl-rendered expressions (the Authup chart tpl-renders its URL and ingress
+values), so the operator sets the hostname once:
+
+```yaml
+global:
+  dnpm:
+    hostname: dnpm.example.org
+    tls: true
+authup:
+  server:
+    publicUrl: '{{ printf "%s://%s/auth/" (ternary "https" "http" .Values.global.dnpm.tls) .Values.global.dnpm.hostname }}'
+    ingress:
+      hostname: '{{ .Values.global.dnpm.hostname }}'
+      path: /auth
+```
+
+Deliberate deviations from compose: the Authup subchart keeps its own default
+database (built-in PostgreSQL) rather than compose's MySQL, and its admin
+console stays off, because the DNPM portal is the console.
+
+### 3.6 Persistence and the single-replica invariant
+
+`/dnpm_data` holds the node's records, its logs (when file logging is on) and
+the HGNC gene set. `backend.persistence.{enabled,size,storageClass,accessModes,existingClaim}`
+with `ReadWriteOnce` and 10Gi by default; `Recreate` update strategy so the old
+pod releases the volume before the new one binds it. `backend.replicaCount`
+exists and defaults to 1, but `validations.yaml` fails on anything above it:
+a named failure ("the backend keeps state on a RWO volume") is a better answer
+than a scheduling deadlock on the PVC. Scaling the backend is a real project
+question (shared storage, or an application-level story), not a chart knob.
+
+### 3.7 Ingress and topology
+
+The compose reverse proxy defines the public contract of a node:
+
+| Path | Target | Rewrite |
+|---|---|---|
+| `/` | portal:3000 | none |
+| `/api/` | backend:9000 | strip `/api` |
+| `/auth/` | authup:3000 | strip `/auth` |
+| `/api/*/peer2peer` | backend:9000 | strip `/api`, **mTLS required** |
+
+The chart renders one Ingress per route rather than one shared Ingress,
+because the rewrite is an annotation and annotations are per-Ingress. All of
+them share `global.dnpm.hostname`; the Authup route is rendered by the
+subchart, the other two by this chart. Gateway API `HTTPRoute` is supported in
+parallel and expresses the rewrite natively (`URLRewrite` /
+`ReplacePrefixMatch`), so it needs no controller-specific annotations.
+
+Single-host with an `/api` prefix is not a style choice: `HATEOAS_HOST` is
+`<BASE_URL>/api`, and that URL is what a site registers with the broker and
+what its peers call. The chart also allows a distinct hostname per component
+for sites that front them separately.
+
+From the one hostname the chart derives everything: `HATEOAS_HOST`,
+`NUXT_PUBLIC_API_URL`, `NUXT_PUBLIC_AUTHUP_URL`, the Authup `publicUrl` and the
+trusted origin. The portal's SSR-side URLs (`NUXT_API_URL`, `NUXT_AUTHUP_URL`)
+default to in-cluster Service URLs, keeping server-side traffic off the
+ingress — compose does the same.
+
+**Protecting the unauthenticated sub-APIs.** `/api/*/peer2peer` and
+`/api/*/etl` are not behind the login mechanism; the deployment README is
+explicit that they MUST be secured by other means. Because the browser needs
+`/api` publicly, these sub-paths need their own, more specific routes:
+
+```yaml
+backend:
+  peer2peer:
+    exposure: mtls        # mtls | public
+    clientCASecret: ""    # DNPM CA, required for mtls
+    hostname: ""          # "" = same host; a separate FQDN is the README's production shape
+  etl:
+    exposure: mtls        # mtls | basicAuth | public
+    clientCASecret: ""
+    basicAuthSecret: ""
+```
+
+`mtls` renders a dedicated Ingress for the sub-path with ingress-nginx
+client-certificate annotations (`auth-tls-secret`, `auth-tls-verify-client: on`),
+overridable per controller; `basicAuth` uses `auth-type: basic` + `auth-secret`;
+`public` is an explicit, loudly-noted opt-out for sites reached only through
+the polling module or Samply Beam. Missing secret for the selected mode is a
+render failure. The ordering of the more specific route over `/api` is
+controller behavior (ingress-nginx sorts locations longest-first), so the
+chart documents it, covers both variants in the render matrix, and offers the
+separate-hostname shape for sites that want the guarantee structurally.
+
+### 3.8 Broker forward proxy
+
+`brokerProxy.enabled` (default true, matching the default `broker` connector)
+runs nginx from a chart-rendered config, carrying the three jobs the compose
+forward proxy has:
+
+- outbound mTLS to the DNPM broker (`brokerProxy.upstream`, default
+  `https://dnpm.medizin.uni-tuebingen.de`) using the client certificate from
+  the Secret, verifying the remote against the CA chain;
+- the HGNC mirror (`http://<proxy>:9010/hgnc_complete_set.json`), which is why
+  `backend.hgnc.genesetUrl` resolves to the proxy when it is enabled and to
+  the official HUGO URL otherwise;
+- the `/queueserver/` location used by the polling module, with the site's
+  virtual queue host (`brokerProxy.queue.host`).
+
+The template keeps upstream's dynamic-resolution `set $upstream ...` form,
+because the simpler `proxy_pass` variant makes nginx refuse to start when the
+broker is unreachable at boot — an availability trap that is much worse under
+a Kubernetes restart loop than under compose.
+
+### 3.9 Polling module
+
+`polling.enabled` renders the HttpPollingModule Deployment plus its
+`config.properties` (`queue`, `target`, timeouts). Its `target` cannot be the
+backend Service directly: the module forwards the queued request path
+verbatim, and those paths carry the `/api` prefix that the backend does not
+serve — the reason compose points it at the reverse proxy instead of the
+backend (commit `05dd705`, "URI-prefix-removal problem"). With the reverse
+proxy gone, the chart adds a small **intake** server block to the broker-proxy
+nginx that strips `/api` and forwards to the backend Service, and points
+`target` there. Ingress is not involved, so polling sites need no public
+peer2peer route at all.
+
+### 3.10 HGNC gene set
+
+`backend.hgnc.genesetUrl` maps to `HGNC_GENESET_URL`, defaulting to the broker
+proxy when it is enabled, otherwise to the official HUGO URL. The
+file-provision path (dropping `hgnc/hgnc_complete_set.json` into the data
+volume) works unchanged through the PVC, and the application's packaged
+fallback covers a failed fetch. No CronJob: the application already refreshes
+on its own schedule, and a chart-owned refresher would be a second, competing
+mechanism.
+
+### 3.11 Security posture
+
+`podSecurityContext` / `containerSecurityContext` blocks per workload with
+`runAsNonRoot`, dropped capabilities and a read-only root filesystem where the
+image tolerates it (verified in the kind matrix; the api-gateway needs a
+writable `/dnpm_data` and a tmp dir). NetworkPolicies per component, opt-in:
+portal → backend + Authup, backend → database/Authup/broker proxy, ingress →
+portal/backend. ServiceAccount shared by the workloads, token automount off by
+default.
+
+### 3.12 Standard chrome
+
+Per workload: `image` (registry/repository/tag/digest/pullPolicy),
+`resources`, `nodeSelector`, `tolerations`, `affinity` (+ `podAffinityPreset`
+helpers), `topologySpreadConstraints`, `priorityClassName`, `podLabels`,
+`podAnnotations`, `extraEnvVars`/`extraEnvVarsCM`/`extraEnvVarsSecret`,
+`extraVolumes`/`extraVolumeMounts`, `initContainers`, `sidecars`,
+`lifecycleHooks`, `command`/`args`, `terminationGracePeriodSeconds`, `pdb`,
+`hpa` (portal only), `diagnosticMode`. Repo-wide: `global`, `nameOverride`,
+`fullnameOverride`, `namespaceOverride`, `commonLabels`, `commonAnnotations`,
+`extraDeploy`, `useHelmHooks`.
+
+Checksum annotations roll the pods when their env, config files or referenced
+Secrets change, each guarded by the condition its source renders under;
+`disableRestartOnChanges` opts out.
+
+### 3.13 Fail-fast validations (`validations.yaml`)
+
+Cross-field rules the JSON schema cannot express, each rendering nothing and
+failing loudly:
+
+- `site.id` / `site.name` missing, or a combined value not matching `ID:Name`
+  (the broker rejects malformed site identifiers).
+- No hostname while any ingress or route is enabled; any URL value without a
+  scheme (asserted again after `tpl` rendering, as in `authup/helm`).
+- `authup.enabled` and `externalAuthup.url` both set, or neither.
+- `authup.enabled` without `authup.auth.systemClientEnabled` (the backend
+  cannot authenticate).
+- `externalAuthup.url` without a resolvable client-secret source.
+- `connector.type: peer2peer` with an empty peer list; `connector.type: broker`
+  with neither the broker proxy enabled nor an explicit broker base URL.
+- `peer2peer.exposure: mtls` (or `etl.exposure: mtls`/`basicAuth`) without its
+  secret.
+- `polling.enabled` without a queue upstream, or with `brokerProxy.enabled: false`.
+- Backend replica count > 1, and persistence disabled without an explicit
+  `backend.persistence.acknowledgeEphemeral` opt-in (data loss on restart).
+
+### 3.14 NOTES.txt
+
+Prints the computed URLs (portal, API, Authup), how to retrieve the generated
+admin password and system-client secret, which endpoints are publicly
+reachable and under what protection, the GitOps caveat for generated secrets,
+and the site identifier as the broker will see it.
+
+## 4. Repo infrastructure
+
+### 4.1 Versioning and release
+
+release-please (`release-type: helm`, component `dnpm-dip`,
+`skip-github-release`) owns `Chart.yaml`'s `version`, `CHANGELOG.md` and the
+manifest. `appVersion` tracks the api-gateway release the chart is validated
+against, not the deployment repo's version and not the chart version.
+Conventional Commits with the chart name as scope (`feat(dnpm-dip): ...`).
+
+Publishing is `tada5hi/hevi@v2` on every master push, ungated on
+release-please outputs (the same reasoning as `authup/helm`: with
+`skip-github-release`, `releases_created` never fires, so gating would make
+publishing unreachable), idempotent through `--skip-existing` and
+`push-skip-existing`, plus a `workflow_dispatch` recovery path. Artifacts:
+GitHub release `dnpm-dip-<version>`, `index.yaml` on `gh-pages`, and
+`oci://ghcr.io/dnpm-dip/helm`.
+
+### 4.2 CI
+
+`lint-test.yaml`: `ct lint`, helm-docs and values.schema.json drift gates
+(`git status --porcelain`, so untracked output counts), the values-coverage
+audit, `ah lint` for the Artifact Hub annotations, and a `ct install` on kind
+gated on `ct list-changed`. The install timeout is generous: JVM boot plus
+catalog loading plus a first HGNC fetch.
+
+Scenario matrix (`ci/*-values.yaml`): default (Authup subchart, built-in
+postgres), external Authup against a fixture, broker proxy + polling,
+peer2peer connector, and a headless (portal-less) node. Ingress-dependent
+paths are covered by `make template` rather than by kind, which has no
+controller.
+
+### 4.3 Dependency automation
+
+renovate with the `helm-values`, `helm-requirements` and `github-actions`
+managers: image tags in `values.yaml`, the Authup subchart version in
+`Chart.yaml`, and workflow actions, all as Conventional Commits.
+
+## 5. Deliberate non-goals (with receipts)
+
+| Not doing | Because |
+|---|---|
+| An in-cluster nginx reverse proxy | Ingress controllers already do TLS, routing and client-cert verification; an extra hop plus a mirrored `nginx.conf` is the config treadmill this repo family avoids |
+| Vendoring Authup templates | `authup/helm` exists, is maintained by the same author, and already solves secrets/DB/migrations |
+| A role-loop over backend/portal deployments | authentik built the DRY loop and reverted it (PR #163) |
+| A `central-data-node` chart in this pass | separate deployment repo, separate lifecycle; the layout leaves room for it |
+| Mirroring the application's config schema in templates | only the connector block is operator-facing; the rest is raw-with-defaults |
+| A CronJob refreshing the HGNC gene set | the application already fetches and falls back on its own |
+| Backend HPA / multi-replica | filesystem state on a RWO volume; a replica count would be a data-loss knob |
+| A "no database" or sqlite mode | Authup requires a database; the DIP backend requires its volume |
+| helm-unittest, chart signing, policy gates on day one | none of the cohort ships them; the render matrix plus kind install is the safety net |
+| Chart version == appVersion | strands chart fixes between application releases |
+
+## 6. Open items
+
+Carried into implementation, each to be verified against the images rather
+than assumed:
+
+1. **`ADDITIONAL_DOMAINS` and `AUTHORIZE_REDIRECT_URL`.** compose passes both
+   to Authup (the first added in `429a1c9`); neither is a first-class value in
+   `authup/helm`, whose model is `PUBLIC_URL` + `TRUSTED_ORIGINS`. Verify
+   against the Authup version the dependency pins and, if they are still read,
+   route them through the subchart's `server.config` escape hatch.
+2. **The portal's OAuth2 client.** `NUXT_PUBLIC_AUTHUP_CLIENT_ID` defaults to
+   `admin-console` in realm `master`, which compose relies on Authup seeding
+   even though the admin console itself is not deployed. Confirm the seeding
+   is unconditional, or provision the client explicitly through the subchart.
+3. **Read-only root filesystem** per image, to be settled in the kind matrix
+   rather than claimed here.
+4. **ingress-nginx route ordering** for the peer2peer/ETL sub-path guards, to
+   be confirmed on a real controller; the separate-hostname shape is the
+   structural fallback if ordering proves unreliable.
