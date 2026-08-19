@@ -13,6 +13,18 @@ set (caught by the validation below before this template is ever reached).
 {{- end -}}
 
 {{/*
+Escape a value for use in generated XML (attribute or text content). Sprig
+has no XML escaper. The & replacement MUST run first, or the entities this
+inserts for <, > and " get double-escaped. Only used on values interpolated
+into the GENERATED config.xml/logback.xml bodies below: raw overrides from
+backend.configFiles.* pass through unescaped, since a caller supplying whole
+file content owns its correctness.
+*/}}
+{{- define "dnpm.xmlEscape" -}}
+{{- . | toString | replace "&" "&amp;" | replace "<" "&lt;" | replace ">" "&gt;" | replace "\"" "&quot;" -}}
+{{- end -}}
+
+{{/*
 The three files the api-gateway entrypoint passes unconditionally
 (-Dconfig.file, -Dlogger.file, -Ddnpm.dip.config.file). Skipped entirely
 when backend.existingConfigMap points at a caller-supplied ConfigMap with
@@ -37,17 +49,17 @@ data:
     <Config>
       <Connector>
     {{- if eq .Values.backend.connector.type "broker" }}
-        <Broker baseURL="{{ include "dnpm.backend.brokerBaseUrl" . }}"/>
+        <Broker baseURL="{{ include "dnpm.xmlEscape" (include "dnpm.backend.brokerBaseUrl" .) }}"/>
       {{- if gt (int .Values.backend.connector.broker.updatePeriodMinutes) 0 }}
         <UpdatePeriod minutes="{{ .Values.backend.connector.broker.updatePeriodMinutes }}"/>
       {{- end }}
     {{- else }}
       {{- range .Values.backend.connector.peers }}
-        <Peer id="{{ .id }}" name="{{ .name }}" baseUrl="{{ .baseUrl }}"/>
+        <Peer id="{{ include "dnpm.xmlEscape" .id }}" name="{{ include "dnpm.xmlEscape" .name }}" baseUrl="{{ include "dnpm.xmlEscape" .baseUrl }}"/>
       {{- end }}
     {{- end }}
     {{- if .Values.backend.connector.timeoutSeconds }}
-        <Timeout seconds="{{ .Values.backend.connector.timeoutSeconds }}"/>
+        <Timeout seconds="{{ include "dnpm.xmlEscape" .Values.backend.connector.timeoutSeconds }}"/>
     {{- end }}
       </Connector>
     </Config>
@@ -78,7 +90,7 @@ data:
     {{- if .Values.backend.play.allowedHosts }}
 
         hosts {
-          allowed = [{{ range $i, $h := .Values.backend.play.allowedHosts }}{{ if $i }}, {{ end }}"{{ $h }}"{{ end }}]
+          allowed = [{{ range $i, $h := .Values.backend.play.allowedHosts }}{{ if $i }}, {{ end }}{{ $h | toJson }}{{ end }}]
         }
     {{- else }}
 
@@ -132,7 +144,7 @@ data:
       </appender>
     {{- end }}
 
-      <root level="{{ .Values.backend.logging.level }}">
+      <root level="{{ include "dnpm.xmlEscape" .Values.backend.logging.level }}">
         <appender-ref ref="STDOUT"/>
     {{- if .Values.backend.logging.file.enabled }}
         <appender-ref ref="FILE"/>
