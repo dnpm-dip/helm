@@ -73,12 +73,24 @@ backend:
     exposure: mtls
     clientCASecret: dnpm-ca
 
+# an explicit broker.baseUrl above means this site does not need the chart's
+# own outbound mTLS forward proxy
+brokerProxy:
+  enabled: false
+
 portal:
   ingress:
     enabled: true
 
 auth:
   existingSecret: my-dnpm-auth   # admin-password, system-client-secret, application-secret
+
+authup:
+  auth:
+    existingSecret: my-dnpm-auth   # must match auth.existingSecret above
+  server:
+    ingress:
+      enabled: true   # required whenever backend/portal ingress is enabled
 ```
 
 ## URL derivation: one hostname drives everything

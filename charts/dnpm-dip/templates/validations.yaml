@@ -16,27 +16,6 @@ heading rather than interleaving.
 {{- fail "dnpm-dip: site.id and site.name must not contain a colon" -}}
 {{- end -}}
 
-{{/* -- URL scheme -- */}}
-
-{{/* dnpm.apiUrl / dnpm.portalUrl / dnpm.authup.publicUrl each assert their
-     resolved URL's scheme internally (dnpm.assertUrlScheme). Every other
-     call site is conditional on the component the URL belongs to actually
-     being wired up: dnpm.portalUrl only otherwise renders through
-     portal/httproute.yaml (portal.enabled + portal.route.enabled),
-     dnpm.apiUrl through backend/httproute.yaml or an enabled backend
-     ingress, dnpm.authup.publicUrl through _authup.tpl and the portal env
-     when Authup wiring is in play. Disable the matching component - portal
-     off, no ingress/route, authup.enabled=false without an
-     externalAuthup.url consumer nearby - and none of those other call
-     sites fire. This block exists so a malformed backend.publicUrl,
-     portal.publicUrl or externalAuthup.url still fails the render even
-     then, rather than only surfacing once the component gets turned back
-     on. This is deliberately permanent, not a stand-in for a future single
-     call site. */}}
-{{- $_ := include "dnpm.apiUrl" . -}}
-{{- $_ := include "dnpm.portalUrl" . -}}
-{{- $_ := include "dnpm.authup.publicUrl" . -}}
-
 {{/* -- Shared auth Secret name -- */}}
 
 {{/* The subchart cannot call this chart's helpers with this chart's values, so
