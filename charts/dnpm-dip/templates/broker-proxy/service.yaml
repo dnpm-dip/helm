@@ -6,9 +6,11 @@ and _backend-env.tpl (dnpm.backend.hgncUrl) both hardcode
 HGNC gene-set mirror; changing this Service's name or port without updating
 both would silently point the backend at a nonexistent host.
 
-Port "intake" 8080 (Task 12, gated on the http polling module being enabled)
-is added by that task; this Service intentionally exposes only "broker" for
-now.
+Port "intake" 8080, gated on polling.enabled, fronts the second server block
+in broker-proxy/configmap.yaml (strips /api, forwards to the backend); the
+polling module's config.properties (templates/polling/configmap.yaml) points
+its "target" at this exact Service name and port, so the two must never
+diverge.
 */}}
 {{- if .Values.brokerProxy.enabled }}
 apiVersion: v1
@@ -32,5 +34,11 @@ spec:
       port: 9010
       targetPort: broker
       protocol: TCP
+    {{- if .Values.polling.enabled }}
+    - name: intake
+      port: 8080
+      targetPort: intake
+      protocol: TCP
+    {{- end }}
   selector: {{- include "dnpm.matchLabels" (dict "context" $ "component" "broker-proxy") | nindent 4 }}
 {{- end }}

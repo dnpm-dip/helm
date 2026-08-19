@@ -227,6 +227,23 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 | global.imageRegistry | string | `""` | Global image registry override |
 | nameOverride | string | `""` | Override the chart name |
 | namespaceOverride | string | `""` | Override the release namespace |
+| polling.affinity | object | `{}` | Affinity |
+| polling.connectionTimeout | int | `120` | Connection timeout in seconds |
+| polling.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context |
+| polling.disableRestartOnChanges | bool | `false` | Skip the rolling restart when config.properties changes |
+| polling.enabled | bool | `false` | Deploy the HttpPollingModule, which pulls peer-to-peer requests from the broker's queue instead of accepting inbound connections. Requires brokerProxy.enabled and brokerProxy.queue.enabled: the module's target is the broker proxy's intake listener, not the backend directly (see DESIGN.md 3.9) |
+| polling.image.pullPolicy | string | `"IfNotPresent"` | Polling module image pull policy |
+| polling.image.registry | string | `"ghcr.io"` | Polling module image registry |
+| polling.image.repository | string | `"dnpm-dip/http-polling-module"` | Polling module image repository |
+| polling.image.tag | string | `"1.2.0"` | Polling module image tag |
+| polling.nodeSelector | object | `{}` | Node selector |
+| polling.podAnnotations | object | `{}` | Pod annotations (tpl-rendered) |
+| polling.podLabels | object | `{}` | Pod labels (tpl-rendered) |
+| polling.podSecurityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod security context |
+| polling.queueWaitingTime | int | `30` | Seconds to wait in the queue for a request |
+| polling.resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Polling module container resources |
+| polling.timeoutOnFail | int | `20` | Seconds to wait after a failed poll |
+| polling.tolerations | list | `[]` | Tolerations |
 | portal.affinity | object | `{}` | Affinity (overrides the anti-affinity preset when set) |
 | portal.apiUrl | string | `""` | Browser-facing API URL ("" = the derived API URL). Must be reachable from the user's browser, never a cluster-internal name |
 | portal.args | list | `[]` | Override the container args |

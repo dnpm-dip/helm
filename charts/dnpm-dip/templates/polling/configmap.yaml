@@ -1,0 +1,30 @@
+{{/*
+config.properties for the HttpPollingModule. Ported from
+polling-config/config.properties in the compose deployment, with one
+deliberate change: target points at the broker proxy's intake listener
+(broker-proxy/configmap.yaml's second server block, port 8080), not at the
+backend directly. The module replays a queued request's path verbatim,
+including the /api prefix the backend does not serve - see the comment on
+that intake block for the full "URI-prefix-removal problem" story.
+
+No trailing whitespace on any line: upstream commit f9d431f fixed exactly
+that bug in this same file, trailing spaces broke request handling.
+*/}}
+{{- if .Values.polling.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dnpm.polling.fullname" . }}-config
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "polling") | nindent 4 }}
+  {{- with include "dnpm.annotations" (dict "context" $) }}
+  annotations: {{- . | nindent 4 }}
+  {{- end }}
+data:
+  config.properties: |
+    queue=http://{{ include "dnpm.brokerProxy.fullname" . }}:9010/queueserver
+    target=http://{{ include "dnpm.brokerProxy.fullname" . }}:8080
+    timeoutOnFail={{ .Values.polling.timeoutOnFail }}
+    queueWaitingTime={{ .Values.polling.queueWaitingTime }}
+    connectionTimeout={{ .Values.polling.connectionTimeout }}
+{{- end }}

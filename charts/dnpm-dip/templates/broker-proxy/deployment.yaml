@@ -62,6 +62,11 @@ spec:
             - name: broker
               containerPort: 9010
               protocol: TCP
+            {{- if .Values.polling.enabled }}
+            - name: intake
+              containerPort: 8080
+              protocol: TCP
+            {{- end }}
           {{- if .Values.brokerProxy.resources }}
           resources: {{- toYaml .Values.brokerProxy.resources | nindent 12 }}
           {{- end }}

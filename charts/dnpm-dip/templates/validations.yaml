@@ -106,8 +106,32 @@ heading rather than interleaving.
 {{- fail "dnpm-dip: the broker proxy needs a client certificate (brokerProxy.tls.existingSecret or brokerProxy.tls.clientCert/clientKey/caChain); set brokerProxy.enabled=false if this site is not connected to the broker" -}}
 {{- end -}}
 {{- end -}}
-{{- if and .Values.brokerProxy.queue.enabled (not .Values.brokerProxy.queue.host) -}}
+{{/* Gated on brokerProxy.enabled too: the queue location only ever renders
+     inside broker-proxy/configmap.yaml's outer brokerProxy.enabled guard, so
+     without it this guard fired on the wrong cause (a missing host) when the
+     real one was the proxy itself being off. */}}
+{{- if and .Values.brokerProxy.enabled .Values.brokerProxy.queue.enabled (not .Values.brokerProxy.queue.host) -}}
 {{- fail "dnpm-dip: brokerProxy.queue.enabled needs brokerProxy.queue.host (your site's virtual queue host at the broker)" -}}
+{{- end -}}
+
+{{/* -- Polling module -- */}}
+
+{{/* The HttpPollingModule replays queued request paths verbatim, including
+     the /api prefix the backend does not serve, so its target must be the
+     broker proxy's intake listener (broker-proxy/configmap.yaml), which only
+     renders when the proxy itself is enabled. Its queue source is the same
+     proxy's /queueserver/ location, which only renders when
+     brokerProxy.queue.enabled (and .host) are set. Both escapes are named so
+     a misconfigured polling site fails at render, not with a healthy-looking
+     pod that silently 404s every federated query arriving through the
+     queue. */}}
+{{- if .Values.polling.enabled -}}
+{{- if not .Values.brokerProxy.enabled -}}
+{{- fail "dnpm-dip: polling.enabled needs brokerProxy.enabled (the module reads the queue through the forward proxy)" -}}
+{{- end -}}
+{{- if not .Values.brokerProxy.queue.enabled -}}
+{{- fail "dnpm-dip: polling.enabled needs brokerProxy.queue.enabled and brokerProxy.queue.host" -}}
+{{- end -}}
 {{- end -}}
 
 {{/* -- Backend workload -- */}}

@@ -867,6 +867,91 @@ brokerProxy:
     # -- Maximum unavailable pods (defaults to 1 when both are empty)
     maxUnavailable: ""
 
+## @section Polling module
+
+polling:
+  # -- Deploy the HttpPollingModule, which pulls peer-to-peer requests from the
+  # broker's queue instead of accepting inbound connections. Requires
+  # brokerProxy.enabled and brokerProxy.queue.enabled: the module's target
+  # is the broker proxy's intake listener, not the backend directly (see
+  # DESIGN.md 3.9)
+  enabled: false
+  # -- Seconds to wait after a failed poll
+  timeoutOnFail: 20
+  # -- Seconds to wait in the queue for a request
+  queueWaitingTime: 30
+  # -- Connection timeout in seconds
+  connectionTimeout: 120
+  image:
+    # -- Polling module image registry
+    registry: ghcr.io
+    # -- Polling module image repository
+    repository: dnpm-dip/http-polling-module
+    # -- Polling module image tag
+    tag: "1.2.0"
+    # -- Polling module image pull policy
+    pullPolicy: IfNotPresent
+  # -- Skip the rolling restart when config.properties changes
+  disableRestartOnChanges: false
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod annotations (tpl-rendered)
+  podAnnotations: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod labels (tpl-rendered)
+  podLabels: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod security context
+  podSecurityContext:
+    enabled: true
+    fsGroup: 1000
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Container security context
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+    readOnlyRootFilesystem: false
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Polling module container resources
+  resources:
+    # @schema
+    # additionalProperties: true
+    # @schema
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    # @schema
+    # additionalProperties: true
+    # @schema
+    limits:
+      memory: 256Mi
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Node selector
+  nodeSelector: {}
+  # -- Tolerations
+  tolerations: []
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Affinity
+  affinity: {}
+
 ## @section Authup (subchart)
 
 # @schema

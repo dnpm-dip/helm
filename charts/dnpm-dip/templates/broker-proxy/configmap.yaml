@@ -7,10 +7,10 @@ from, and (through the same dynamic upstream) the HGNC gene-set mirror the
 backend can point BACKEND_HGNC_GENESET_URL at (see dnpm.backend.hgncUrl in
 _backend-env.tpl).
 
-Task 12 appends a second server block here for the intake listener (strips
-/api and forwards to the backend, only when the http polling module is
-enabled). Keep this data key one nginx config so both server blocks land in
-the single file mounted at /etc/nginx/conf.d/default.conf.
+A second server block, guarded by polling.enabled, is the intake listener
+for the polling module (strips /api and forwards to the backend). Keep this
+data key one nginx config so both server blocks land in the single file
+mounted at /etc/nginx/conf.d/default.conf.
 */}}
 {{- if .Values.brokerProxy.enabled }}
 apiVersion: v1
@@ -62,5 +62,19 @@ data:
         proxy_pass $upstream;
       }
     }
-    # Task 12 appends the intake listener server block here.
+    {{- if .Values.polling.enabled }}
+
+    # Intake for the polling module: the module replays queued request paths
+    # verbatim, and those carry the /api prefix the backend does not serve.
+    server {
+      listen 8080;
+      client_max_body_size 0;
+      location /api/ {
+        proxy_pass http://{{ include "dnpm.backend.fullname" . }}:9000/;
+      }
+      location / {
+        proxy_pass http://{{ include "dnpm.backend.fullname" . }}:9000;
+      }
+    }
+    {{- end }}
 {{- end }}
