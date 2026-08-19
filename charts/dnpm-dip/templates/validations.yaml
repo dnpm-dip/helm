@@ -163,19 +163,60 @@ heading rather than interleaving.
 {{- fail (printf "dnpm-dip: portal.publicUrl moved to global.dnpm.portalPublicUrl (got %q). Only global values reach the Authup subchart, and the portal's origin has to reach it or Authup will not trust it and every login dead-ends after the OAuth2 redirect. Set:\n  global:\n    dnpm:\n      portalPublicUrl: %s" .Values.portal.publicUrl .Values.portal.publicUrl) -}}
 {{- end -}}
 
-{{/* The portal's public URL and the host its Ingress binds are two separate
-     values, and only the first one reaches Authup's trusted origins. Setting
-     just the Ingress hostname is therefore the same dead login in a different
+{{/* The portal's public URL and the host its Ingress binds (or its
+     HTTPRoute claims) are separate values, and only the public URL reaches
+     Authup's trusted origins. Setting just the Ingress hostname - or just a
+     route hostname - is therefore the same dead login in a different
      spelling: the route exists on portal.example.org while every derived URL
      and every trusted origin still names global.dnpm.hostname. Compares the
-     rendered Ingress host against the ORIGIN host of the derived portal URL,
-     so the shared-hostname default (both sides global.dnpm.hostname) stays
-     silent. */}}
-{{- if and .Values.portal.enabled .Values.portal.ingress.enabled -}}
-{{- $ingressHost := include "dnpm.tplvalues.render" (dict "value" .Values.portal.ingress.hostname "context" .) -}}
+     rendered host(s) against the ORIGIN host of the derived portal URL, so
+     the shared-hostname default (both sides global.dnpm.hostname) stays
+     silent. An EMPTY portal.route.hostnames is excluded: dnpm.httproute
+     (_ingress.tpl) derives it from the same public URL in that case, so it
+     can never diverge; only an operator-supplied, non-empty hostnames list
+     can name the wrong host. */}}
+{{- if and .Values.portal.enabled (or .Values.portal.ingress.enabled .Values.portal.route.enabled) -}}
 {{- $portalHost := (urlParse (include "dnpm.portalUrl" .)).host -}}
+{{- if .Values.portal.ingress.enabled -}}
+{{- $ingressHost := include "dnpm.tplvalues.render" (dict "value" .Values.portal.ingress.hostname "context" .) -}}
 {{- if and $ingressHost $portalHost (ne $ingressHost $portalHost) -}}
 {{- fail (printf "dnpm-dip: portal.ingress.hostname (%s) is not the host of the portal's public URL (%s). Authup's trusted origins, NUXT_PUBLIC_* and the portal's own links all derive from the public URL, so the route would serve a host nobody links to and no login from it would be trusted. Set global.dnpm.portalPublicUrl to the URL this route serves (e.g. %s://%s), or point portal.ingress.hostname back at the shared hostname." $ingressHost $portalHost (include "dnpm.publicScheme" .) $ingressHost) -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.portal.route.enabled .Values.portal.route.hostnames -}}
+{{- range .Values.portal.route.hostnames -}}
+{{- $routeHost := include "dnpm.tplvalues.render" (dict "value" . "context" $) -}}
+{{- if and $routeHost $portalHost (ne $routeHost $portalHost) -}}
+{{- fail (printf "dnpm-dip: portal.route.hostnames includes %q, which is not the host of the portal's public URL (%s). Authup's trusted origins, NUXT_PUBLIC_* and the portal's own links all derive from the public URL, so the route would serve a host nobody links to and no login from it would be trusted. Set global.dnpm.portalPublicUrl to the URL this route serves, or remove %q from portal.route.hostnames so it derives from the public URL automatically." $routeHost $portalHost $routeHost) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The same asymmetry, for the backend: backend.ingress.hostname /
+     backend.route.hostnames vs the public API URL's own host
+     (dnpm.apiUrl, HATEOAS_HOST). NOTES.txt says it plainly - every peer and
+     the broker call HATEOAS_HOST back to reach this node - so a route that
+     serves a different host than the one baked into HATEOAS_HOST makes the
+     site silently unreachable by every peer, no render error, the same
+     class of dead end as the portal guard above. An EMPTY
+     backend.route.hostnames is excluded for the same reason as above: it
+     derives its host from the API URL itself and can never diverge. */}}
+{{- if or .Values.backend.ingress.enabled .Values.backend.route.enabled -}}
+{{- $apiHost := (urlParse (include "dnpm.apiUrl" .)).host -}}
+{{- if .Values.backend.ingress.enabled -}}
+{{- $ingressHost := include "dnpm.tplvalues.render" (dict "value" .Values.backend.ingress.hostname "context" .) -}}
+{{- if and $ingressHost $apiHost (ne $ingressHost $apiHost) -}}
+{{- fail (printf "dnpm-dip: backend.ingress.hostname (%s) is not the host of the backend's public API URL (%s, HATEOAS_HOST). Every peer and the broker call HATEOAS_HOST back to reach this node, so the route would serve a host nobody calls and this site would be silently unreachable. Set backend.publicUrl to the URL this route serves (e.g. %s://%s), or point backend.ingress.hostname back at the shared hostname." $ingressHost $apiHost (include "dnpm.publicScheme" .) $ingressHost) -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.backend.route.enabled .Values.backend.route.hostnames -}}
+{{- range .Values.backend.route.hostnames -}}
+{{- $routeHost := include "dnpm.tplvalues.render" (dict "value" . "context" $) -}}
+{{- if and $routeHost $apiHost (ne $routeHost $apiHost) -}}
+{{- fail (printf "dnpm-dip: backend.route.hostnames includes %q, which is not the host of the backend's public API URL (%s, HATEOAS_HOST). Every peer and the broker call HATEOAS_HOST back to reach this node, so the route would serve a host nobody calls and this site would be silently unreachable. Set backend.publicUrl to the URL this route serves, or remove %q from backend.route.hostnames so it derives from the API URL automatically." $routeHost $apiHost $routeHost) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
