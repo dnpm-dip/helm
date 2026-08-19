@@ -83,7 +83,7 @@
       "description": "Values passed to the Authup subchart (https://github.com/authup/helm).\nThe values below are the wiring this chart needs; everything the Authup chart\noffers can be set here as well.\n\nNOTE on `enabled`: deliberately NOT declared with a default value here.\nAuthup/helm's own values.schema.json is `additionalProperties: false` at\nchart ROOT (global is open again as of 0.2.2, but root is not), so an\n`enabled: true` key merged into the subchart's own values (exactly what\nChart.yaml's `condition: authup.enabled` needs present to gate rendering)\nfails Authup's schema validation the moment the subchart actually renders.\nHelm treats an unresolved condition path as \"included\" by default, so\nomitting the key here still deploys Authup by default; set\n`--set authup.enabled=false` to disable it (this chart's own templates read\nthe value through the dnpm.authup.enabled helper in _authup.tpl, which\nnever spells out a direct dotted reference to this key, so it does not\ncreate a values-coverage false positive for a key this chart intentionally\nnever defaults). Explicitly setting `authup.enabled=true` re-triggers the\nsame upstream schema conflict; leave it unset to get the (equivalent)\ndefault.",
       "properties": {
         "adminConsole": {
-          "additionalProperties": false,
+          "additionalProperties": true,
           "description": "The DNPM portal is the console, so the Authup admin console stays off",
           "properties": {
             "enabled": {
@@ -96,11 +96,10 @@
           "required": [
             "enabled"
           ],
-          "title": "adminConsole",
-          "type": "object"
+          "title": "adminConsole"
         },
         "auth": {
-          "additionalProperties": false,
+          "additionalProperties": true,
           "properties": {
             "existingSecret": {
               "default": "{{ .Release.Name }}-dnpm-auth",
@@ -127,17 +126,16 @@
             "existingSecret",
             "systemClientEnabled"
           ],
-          "title": "auth",
-          "type": "object"
+          "title": "auth"
         },
         "server": {
-          "additionalProperties": false,
+          "additionalProperties": true,
           "properties": {
             "ingress": {
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "annotations": {
-                  "additionalProperties": false,
+                  "additionalProperties": true,
                   "properties": {
                     "nginx.ingress.kubernetes.io/proxy-buffer-size": {
                       "default": "256k",
@@ -156,8 +154,7 @@
                     "nginx.ingress.kubernetes.io/rewrite-target",
                     "nginx.ingress.kubernetes.io/proxy-buffer-size"
                   ],
-                  "title": "annotations",
-                  "type": "object"
+                  "title": "annotations"
                 },
                 "enabled": {
                   "default": false,
@@ -189,11 +186,9 @@
                 "enabled",
                 "hostname",
                 "path",
-                "pathType",
-                "annotations"
+                "pathType"
               ],
-              "title": "ingress",
-              "type": "object"
+              "title": "ingress"
             },
             "publicUrl": {
               "default": "{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}",
@@ -220,18 +215,12 @@
           },
           "required": [
             "publicUrl",
-            "trustedOrigins",
-            "ingress"
+            "trustedOrigins"
           ],
-          "title": "server",
-          "type": "object"
+          "title": "server"
         }
       },
-      "required": [
-        "adminConsole",
-        "auth",
-        "server"
-      ],
+      "required": [],
       "title": "authup"
     },
     "backend": {

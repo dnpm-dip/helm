@@ -398,9 +398,15 @@ brokerProxy:
 # same upstream schema conflict; leave it unset to get the (equivalent)
 # default.
 authup:
+  # @schema
+  # additionalProperties: true
+  # @schema
   # -- The DNPM portal is the console, so the Authup admin console stays off
   adminConsole:
     enabled: false
+  # @schema
+  # additionalProperties: true
+  # @schema
   auth:
     # -- Must name the same Secret as global.dnpm.auth.secretName
     existingSecret: '{{ .Release.Name }}-dnpm-auth'
@@ -416,6 +422,9 @@ authup:
     # systemClientSecretKey here only to diverge from it deliberately, and
     # the guard in validations.yaml will catch an accidental mismatch.
     secretKeys: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
   server:
     # -- Derived from global.dnpm.*, rendered in the subchart's own context
     # (requires authup/helm >= 0.2.2, see global.dnpm's comment above)
@@ -426,12 +435,18 @@ authup:
     # each element is tpl-rendered independently in the subchart's context.
     trustedOrigins:
       - '{{ if .Values.global.dnpm.hostname }}{{ ternary "https" "http" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}'
+    # @schema
+    # additionalProperties: true
+    # @schema
     ingress:
       # -- Route /auth on the shared hostname to Authup
       enabled: false
       hostname: '{{ .Values.global.dnpm.hostname }}'
       path: /auth(/|$)(.*)
       pathType: ImplementationSpecific
+      # @schema
+      # additionalProperties: true
+      # @schema
       annotations:
         nginx.ingress.kubernetes.io/rewrite-target: /$2
         nginx.ingress.kubernetes.io/proxy-buffer-size: 256k
