@@ -185,11 +185,15 @@ its "why" - read DESIGN.md before changing any of these.
     and pinning the nginx image to its own uid 101 fails just as hard
     (`mkdir() "/var/cache/nginx/client_temp" failed`). The defaults are
     therefore `runAsUser: 0` / `runAsNonRoot: false` plus the hardening that
-    does work (`allowPrivilegeEscalation: false`, all capabilities dropped,
-    `RuntimeDefault` seccomp), matching `authup/helm`'s posture for the same
-    class of image. Do not "fix" this by reading a Dockerfile: verify by
-    running the image, and only change the default alongside an image that
-    is actually non-root. `DESIGN.md` §3.11 carries the full evidence.
+    does work (`allowPrivilegeEscalation: false`, `RuntimeDefault` seccomp,
+    and every capability dropped except on the broker proxy). The broker
+    proxy's nginx master needs `CHOWN`, `SETUID` and `SETGID` back to hand
+    its workers off to the image's own unprivileged `nginx` user; without
+    them the master fails to start, or every worker dies immediately and is
+    not respawned. This matches `authup/helm`'s posture for the same class
+    of image. Do not "fix" this by reading a Dockerfile: verify by running
+    the image, and only change the default alongside an image that is
+    actually non-root. `DESIGN.md` §3.11 carries the full evidence.
 18. **The Gateway API rule's `matches` and `filters` are values, and the
     backend's defaults are load-bearing.** `backend.route.matches`
     (`PathPrefix: /api`) and `backend.route.filters` (`ReplacePrefixMatch:

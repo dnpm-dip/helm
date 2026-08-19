@@ -1712,7 +1712,7 @@
         },
         "containerSecurityContext": {
           "additionalProperties": true,
-          "description": "Container security context. The nginx image runs as root and does not\nmerely prefer to: started as uid 101 (the image's built-in \"nginx\" user)\nwith this chart's own rendered config it exits immediately with\n`mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)`,\nbecause only the master process's own directories are root-owned. Verified\nby running the image, not by reading it. Running as root keeps the\nunprivileged worker processes the image's nginx.conf already declares",
+          "description": "Container security context. The nginx image runs as root and does not\nmerely prefer to: started as uid 101 (the image's built-in \"nginx\" user)\nwith this chart's own rendered config it exits immediately with\n`mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)`,\nbecause only the master process's own directories are root-owned. Verified\nby running the image, not by reading it. Running as root keeps the\nunprivileged worker processes the image's nginx.conf already declares.\nCHOWN, SETUID and SETGID are added back on top of `drop: [\"ALL\"]` because\nthe master process needs them to hand the workers off to the image's own\n\"nginx\" user (uid 101): it chowns `/var/cache/nginx/*_temp` to that uid\n(CHOWN) and then each worker calls setuid()/setgid() to drop into it\n(SETUID, SETGID). Without all three the master either fails at startup\n(`chown(...) failed (1: Operation not permitted)`) or every worker dies\nimmediately with \"exited with fatal code 2 and cannot be respawned\".\nVerified by running the image with exactly this capability set, not by\nreading it.",
           "properties": {
             "allowPrivilegeEscalation": {
               "default": false,
@@ -1723,6 +1723,28 @@
             "capabilities": {
               "additionalProperties": false,
               "properties": {
+                "add": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "required": [],
+                        "type": "string"
+                      },
+                      {
+                        "required": [],
+                        "type": "string"
+                      },
+                      {
+                        "required": [],
+                        "type": "string"
+                      }
+                    ],
+                    "required": []
+                  },
+                  "required": [],
+                  "title": "add",
+                  "type": "array"
+                },
                 "drop": {
                   "items": {
                     "anyOf": [
@@ -1739,7 +1761,8 @@
                 }
               },
               "required": [
-                "drop"
+                "drop",
+                "add"
               ],
               "title": "capabilities",
               "type": "object"

@@ -474,7 +474,10 @@ mechanism.
 
 `podSecurityContext` / `containerSecurityContext` blocks per workload, with
 the hardening these images actually accept: `allowPrivilegeEscalation: false`,
-all capabilities dropped, the `RuntimeDefault` seccomp profile.
+every capability dropped, the `RuntimeDefault` seccomp profile. The broker
+proxy is the one exception: it adds `CHOWN`, `SETUID` and `SETGID` back (see
+below), because the official nginx image drops root to its own `nginx`
+worker user at startup and cannot do that without them.
 
 **`runAsNonRoot` is false, deliberately, on every workload.** All four images
 this chart runs are root images, verified by running them rather than by
@@ -500,6 +503,27 @@ verified by running it), so pinning 101 would have been the same
 never-starts-in-any-scenario bug with a more plausible-looking value. An
 operator who wants a non-root deployment supplies an image built for it and
 sets both keys. `readOnlyRootFilesystem` stays false pending open item 3.
+
+Running as root is not enough on its own: with `capabilities.drop: ["ALL"]`
+(the default for every workload) the nginx master can still not hand its
+workers off to the `nginx` user, because that hand-off is itself a privileged
+operation gated by capabilities, independent of uid 0. Verified by running
+`nginx:1.31-alpine` under the chart's exact rendered config and security
+context:
+
+```
+runAsUser: 0, drop: ["ALL"]              chown("/var/cache/nginx/client_temp", 101)
+                                          failed (1: Operation not permitted), exit 1
+runAsUser: 0, drop: ["ALL"], add: ["CHOWN"]
+                                          master starts, every worker "exited with
+                                          fatal code 2 and cannot be respawned"
+runAsUser: 0, drop: ["ALL"], add: ["CHOWN", "SETUID", "SETGID"]
+                                          master and all workers start and stay up
+```
+
+The broker proxy's `containerSecurityContext.capabilities` is therefore the
+one workload that adds `CHOWN`, `SETUID` and `SETGID` back on top of
+`drop: ["ALL"]`.
 
 NetworkPolicies per component, opt-in:
 portal → backend + Authup, backend → database/Authup/broker proxy, ingress →

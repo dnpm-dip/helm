@@ -905,7 +905,16 @@ brokerProxy:
   # `mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)`,
   # because only the master process's own directories are root-owned. Verified
   # by running the image, not by reading it. Running as root keeps the
-  # unprivileged worker processes the image's nginx.conf already declares
+  # unprivileged worker processes the image's nginx.conf already declares.
+  # CHOWN, SETUID and SETGID are added back on top of `drop: ["ALL"]` because
+  # the master process needs them to hand the workers off to the image's own
+  # "nginx" user (uid 101): it chowns `/var/cache/nginx/*_temp` to that uid
+  # (CHOWN) and then each worker calls setuid()/setgid() to drop into it
+  # (SETUID, SETGID). Without all three the master either fails at startup
+  # (`chown(...) failed (1: Operation not permitted)`) or every worker dies
+  # immediately with "exited with fatal code 2 and cannot be respawned".
+  # Verified by running the image with exactly this capability set, not by
+  # reading it.
   containerSecurityContext:
     enabled: true
     runAsUser: 0
@@ -913,6 +922,7 @@ brokerProxy:
     allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
+      add: ["CHOWN", "SETUID", "SETGID"]
     seccompProfile:
       type: RuntimeDefault
     readOnlyRootFilesystem: false
