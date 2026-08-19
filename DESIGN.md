@@ -498,6 +498,15 @@ request into a 502. `brokerProxy.resolver` therefore defaults to the
 in-cluster DNS Service (`kube-dns.kube-system.svc.cluster.local`) rather than
 to `""`; `""` stays available for an upstream reached by literal IP.
 
+Not full request-path parity with compose's nginx: the regex capture requires
+the literal `/queueserver/` (trailing slash), where the compose prefix
+location matched `/queueserver` too and 301-redirected it to the trailing-
+slash form first. Here a request to `/queueserver` without the slash misses
+the regex, falls through to `location /`, and reaches the broker literally as
+`/queueserver` instead of being redirected. Cosmetic, not a regression: the
+broker never served the queue at either form of that bare path, so no request
+that used to reach the queue stops reaching it.
+
 ### 3.9 Polling module
 
 `polling.enabled` renders the HttpPollingModule Deployment plus its
