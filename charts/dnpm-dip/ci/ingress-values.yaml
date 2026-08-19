@@ -1,0 +1,172 @@
+# Ingress and URL derivation, end to end: the chart's headline feature had no
+# ci scenario at all before this file, so `make template` (which renders only
+# ci/*-values.yaml) never exercised a single Ingress, the derived
+# PUBLIC_URL/HATEOAS_HOST/NUXT_PUBLIC_* env, or the sub-API guards. Everything
+# here shares one hostname over TLS, which is the shape the chart's README
+# documents as typical; ingress-split-values.yaml covers the portal on its own
+# FQDN.
+#
+# kind has no ingress controller: the Ingress objects are created and route
+# nothing, which is exactly what this scenario needs (it verifies the objects
+# render and install, not that a controller honors them).
+site:
+  id: CI
+  name: KindIngress
+
+global:
+  dnpm:
+    hostname: dnpm-ci.example.org
+    tls: true
+
+backend:
+  connector:
+    broker:
+      baseUrl: http://broker.invalid
+  # See default-values.yaml: a loopback port nothing listens on makes the
+  # backend fall back to its packaged HGNC gene set in milliseconds instead of
+  # pulling multiple MB over the public internet inside the install budget.
+  hgnc:
+    genesetUrl: http://127.0.0.1:1/hgnc_complete_set.json
+  persistence:
+    enabled: false
+    acknowledgeEphemeral: true
+  ingress:
+    enabled: true
+    # tls is left null on purpose: it must follow global.dnpm.tls above, and
+    # this scenario is where that inheritance actually renders a tls: block
+  # Both guards on their own FQDN, the production shape the README argues for,
+  # and each with the CA secret its exposure mode requires (created below
+  # through extraDeploy, so the scenario is self-contained on kind).
+  peer2peer:
+    exposure: mtls
+    clientCASecret: dnpm-ci-peer2peer-ca
+    hostname: peer2peer.dnpm-ci.example.org
+  etl:
+    exposure: mtls
+    clientCASecret: dnpm-ci-etl-ca
+    hostname: etl.dnpm-ci.example.org
+  # See default-values.yaml for why this limit and backend.javaOpts' default
+  # -XX:MaxRAMPercentage=50.0 need to move together.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1536Mi
+
+portal:
+  ingress:
+    enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+brokerProxy:
+  enabled: false
+
+polling:
+  enabled: false
+
+authup:
+  postgresql:
+    persistence:
+      enabled: false
+  server:
+    ingress:
+      # The /auth route on the shared hostname. Required whenever this chart's
+      # own ingresses are on, and its tls has to be pinned to a literal:
+      # Authup types the value strictly as a boolean and never tpl-renders it,
+      # so it cannot inherit global.dnpm.tls.
+      enabled: true
+      tls: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+
+# The CA secrets the two mTLS guards name. ingress-nginx reads ca.crt from
+# them; no controller runs on kind, so the content only has to be a parseable
+# placeholder. The certificate is the published dummy CA from dnpm/deployment
+# (certs/*.template.pem), the same one broker-values.yaml embeds.
+extraDeploy:
+  - apiVersion: v1
+    kind: Secret
+    metadata:
+      name: dnpm-ci-peer2peer-ca
+    type: Opaque
+    stringData:
+      ca.crt: |
+        -----BEGIN CERTIFICATE-----
+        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
+        -----END CERTIFICATE-----
+  - apiVersion: v1
+    kind: Secret
+    metadata:
+      name: dnpm-ci-etl-ca
+    type: Opaque
+    stringData:
+      ca.crt: |
+        -----BEGIN CERTIFICATE-----
+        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
+        -----END CERTIFICATE-----

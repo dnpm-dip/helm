@@ -1,0 +1,79 @@
+# Split hostnames: the portal on its own FQDN, the API and Authup on the
+# shared one. A separate scenario from ingress-values.yaml because that file's
+# point is the single-hostname shape, and this one's is the case that used to
+# fail silently: the portal's origin has to reach the Authup subchart (only
+# global values do), or Authup does not trust it, the OAuth2 redirect is
+# rejected and every login dead-ends with no render error. The install asserts
+# the render; TRUSTED_ORIGINS carrying BOTH origins is what makes it correct.
+site:
+  id: CI
+  name: KindIngressSplit
+
+global:
+  dnpm:
+    hostname: api.dnpm-ci.example.org
+    tls: true
+    # Under global, not under portal: only global values are visible in the
+    # Authup subchart's own render context, where its trusted origins are
+    # rendered.
+    portalPublicUrl: https://portal.dnpm-ci.example.org
+
+backend:
+  connector:
+    broker:
+      baseUrl: http://broker.invalid
+  # See default-values.yaml: a loopback port nothing listens on makes the
+  # backend fall back to its packaged HGNC gene set immediately.
+  hgnc:
+    genesetUrl: http://127.0.0.1:1/hgnc_complete_set.json
+  persistence:
+    enabled: false
+    acknowledgeEphemeral: true
+  ingress:
+    enabled: true
+  # Both sub-APIs are unreachable from a browser in this scenario anyway; the
+  # guards themselves are covered by ingress-values.yaml, so keep this file to
+  # the hostname question and take the explicit, loudly-noted opt-out.
+  peer2peer:
+    exposure: public
+  etl:
+    exposure: public
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1536Mi
+
+portal:
+  ingress:
+    enabled: true
+    # Must be the host of global.dnpm.portalPublicUrl above: validations.yaml
+    # fails the render when the route serves a host the derived portal URL
+    # (and therefore Authup's trusted origins) does not name.
+    hostname: portal.dnpm-ci.example.org
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+brokerProxy:
+  enabled: false
+
+polling:
+  enabled: false
+
+authup:
+  postgresql:
+    persistence:
+      enabled: false
+  server:
+    ingress:
+      enabled: true
+      tls: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
