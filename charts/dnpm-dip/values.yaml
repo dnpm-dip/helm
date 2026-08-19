@@ -11,6 +11,20 @@ global:
   imagePullSecrets: []
   # -- Global storage class for persistent volumes
   storageClass: ""
+  # -- Cross-chart DNPM:DIP settings. These live under global because Helm
+  # shares only global values with subcharts, and the Authup subchart derives
+  # its public URL and ingress host from them.
+  dnpm:
+    # -- Public hostname of the node, shared by every route ("" = no ingress)
+    hostname: ""
+    # -- Serve the public hostname over https
+    tls: false
+    auth:
+      # -- Name of the Secret holding the Authup admin password and system
+      # client secret. Rendered as a template on both sides: this chart creates
+      # it, the Authup subchart reads it through authup.auth.existingSecret.
+      # Overriding it here means overriding authup.auth.existingSecret too.
+      secretName: '{{ .Release.Name }}-dnpm-auth'
 
 ## @section Common
 
@@ -40,6 +54,28 @@ site:
   id: ""
   # -- Human readable site name, e.g. "Tuebingen"
   name: ""
+
+## @section Backend
+
+backend:
+  # -- Browser-facing base URL of the backend API. Empty derives it from
+  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/api).
+  publicUrl: ""
+
+## @section Portal
+
+portal:
+  # -- Browser-facing base URL of the portal. Empty derives it from
+  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/).
+  publicUrl: ""
+
+## @section External Authup
+
+externalAuthup:
+  # -- Browser-facing base URL of an externally managed Authup instance.
+  # Empty derives it from global.dnpm.hostname and global.dnpm.tls
+  # (<publicBaseUrl>/auth/).
+  url: ""
 
 ## @section Service account
 

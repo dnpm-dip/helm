@@ -1,0 +1,29 @@
+{{/*
+Render-nothing fail-fast guards for cross-field rules the JSON schema cannot
+express. Keep every check cheap: this file renders on all helm operations.
+Grouped by topic; later tasks append their own guards under a matching or new
+heading rather than interleaving.
+*/}}
+
+{{/* -- Site identity -- */}}
+
+{{/* The broker rejects malformed site identifiers, and LOCAL_SITE is parsed as
+     "{id}:{name}" by the api-gateway, so neither half may contain a colon. */}}
+{{- if or (not .Values.site.id) (not .Values.site.name) -}}
+{{- fail "dnpm-dip: site.id and site.name are required (LOCAL_SITE is \"{id}:{name}\", e.g. UKT:Tuebingen)" -}}
+{{- end -}}
+{{- if or (contains ":" .Values.site.id) (contains ":" .Values.site.name) -}}
+{{- fail "dnpm-dip: site.id and site.name must not contain a colon" -}}
+{{- end -}}
+
+{{/* -- URL scheme -- */}}
+
+{{/* dnpm.apiUrl / dnpm.portalUrl / dnpm.authup.publicUrl each assert their
+     resolved URL's scheme internally (dnpm.assertUrlScheme), but that assert
+     only runs when something includes the helper. Force all three here so a
+     scheme-less backend.publicUrl, portal.publicUrl or externalAuthup.url
+     fails on every render, not only once a later template first consumes
+     the derived URL. */}}
+{{- $_ := include "dnpm.apiUrl" . -}}
+{{- $_ := include "dnpm.portalUrl" . -}}
+{{- $_ := include "dnpm.authup.publicUrl" . -}}
