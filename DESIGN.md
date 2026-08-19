@@ -3,8 +3,10 @@
 Status: draft for review. Distilled from `dnpm-dip/deployment` (the reference
 docker-compose deployment, v1.2.1), the image contracts of
 `dnpm-dip/api-gateway`, `dnpm-dip/portal` and `dnpm-dip/http-polling-module`,
-and the repo/chart conventions proven in `authup/helm`. Every decision below
-cites its evidence.
+the repo/chart conventions proven in `authup/helm`, and `PrivateAIM/helm` —
+the one production umbrella chart that already embeds Authup, whose
+`flame-hub` chart is this design's closest working precedent. Every decision
+below cites its evidence.
 
 The chart translates one DNPM:DIP node from compose to Kubernetes. It is not a
 re-imagination: the compose file is the specification of what a working node
@@ -95,7 +97,7 @@ dnpm-dip/helm
 ├── renovate.json
 ├── Makefile                     # docs / schema / lint / template / coverage == CI
 ├── scripts/check-values-coverage.py
-├── AGENTS.md + CLAUDE.md + .agents/*.md
+├── AGENTS.md + CLAUDE.md + .agents/*.md   # incl. references/{dnpm-dip,authup-helm,privateaim-helm}.md
 ├── CONTRIBUTING.md
 ├── LICENSE                      # MIT, matching the dnpm-dip org's images
 └── README.md
@@ -192,8 +194,11 @@ Nothing sensitive is ever rendered as a pod env literal or into a ConfigMap.
   `ENV APPLICATION_SECRET="$(head -c 64 /dev/urandom | base64)"` is not shell
   evaluated, so it is a *fixed literal string* shared by every container that
   does not override it, and `docker-compose.yml` never overrides it.
-- **Authup system-client secret** — see §3.5, injected by reference, never
-  copied into this chart's values or ConfigMaps.
+- **The shared auth Secret** (`auth.secretName`, default `<fullname>-auth`)
+  carries the Authup admin password and system-client secret with
+  lookup-reuse-generate semantics and `helm.sh/resource-policy: keep`. It is
+  rendered by this chart and consumed by both the backend (§3.5) and the Authup
+  subchart, so neither side has to guess a name the other generated.
 - **Broker client certificate, key and CA chain** live in a Secret
   (`brokerProxy.tls.existingSecret`, or inline PEM values that land in a
   chart-managed Secret). The CA chain and the DNPM CA certificate are not
@@ -219,32 +224,49 @@ externalAuthup:
   existingSecretKey: system-client-secret
 ```
 
-The backend authenticates to Authup as the built-in **system client**:
-compose passes `AUTHUP_URL=client://system:${AUTHUP_SECRET}@http://authup:3000`
-(commit `28c9c4f`, "migrated to client auth"). That single env carries the
-credential inline, which would normally force the chart to copy the secret into
-its own env ConfigMap.
+**Credentials: this chart owns the Secret, Authup consumes it.** The
+alternative — reading the secret the Authup chart generates for itself — would
+force this chart to reconstruct the child's generated resource name, which the
+child computes with its own fullname and truncation rules. `PrivateAIM/helm`
+settled this already: `flame-hub` renders one `flame-hub-auth` Secret with
+lookup-reuse-generate and `helm.sh/resource-policy: keep`, and hands it to the
+subchart through `authup.auth.existingSecret`. This chart does the same, with
+`authup/helm`'s key names (`admin-password`, `system-client-secret`) and the
+advantage PrivateAIM lacked: every name-ish value in `authup/helm` is
+tpl-rendered, so the wiring reads from `global.dnpm.*` instead of a table of
+hardcoded names ("subcharts have their own existingSecret fields that cannot
+be templated, unfortunately" is a comment in their values.yaml about the older
+standalone chart).
 
-It does not. The chart declares the credential as a normal `secretKeyRef` and
-lets Kubernetes compose the URL:
+**Injection: the credential rides inside a URL.** compose passes
+`AUTHUP_URL=client://system:${AUTHUP_SECRET}@http://authup:3000` (commit
+`28c9c4f`, "migrated to client auth") — a single env carrying the credential
+inline. This is where DNPM:DIP differs from the FLAME consumers, which take a
+discrete `CLIENT_SECRET` env and can use a plain `secretKeyRef`. Rather than
+render the secret into an env ConfigMap, the chart lets Kubernetes compose the
+URL:
 
 ```yaml
 - name: DNPM_AUTHUP_CLIENT_SECRET
   valueFrom:
-    secretKeyRef: { name: <authup secret>, key: system-client-secret }
+    secretKeyRef: { name: <chart-owned secret>, key: system-client-secret }
 - name: AUTHUP_URL
-  value: "client://system:$(DNPM_AUTHUP_CLIENT_SECRET)@http://<authup svc>:3000"
+  value: "client://system:$(DNPM_AUTHUP_CLIENT_SECRET)@http://<release>-authup-server:3000"
 ```
 
-`$(VAR)` expansion in `env[].value` is core Kubernetes behavior, so the secret
-never leaves the Secret object, and the value can never drift from what the
-Authup chart actually provisioned (which, with lookup-or-generate, this chart
-cannot know at render time).
+`$(VAR)` expansion in `env[].value` is core Kubernetes behavior, so the
+credential never leaves the Secret object.
+
+**In-cluster addressing.** `authup/helm` names its server Service
+`<release>-authup-server` on port 3000 (verified by rendering the chart). A
+helper derives it, and `externalAuthup.internalUrl` overrides it — required
+for an external IdP, and for anyone who sets `authup.fullnameOverride`.
 
 Cross-chart wiring uses `global.dnpm.*` — the only values a subchart and a
-parent can share. The parent's `values.yaml` pre-wires the dependency with
-tpl-rendered expressions (the Authup chart tpl-renders its URL and ingress
-values), so the operator sets the hostname once:
+parent can share, and the same mechanism `flame-hub` uses for its PostgreSQL
+coordinates. The parent's `values.yaml` pre-wires the dependency with
+tpl-rendered expressions evaluated in the subchart's context, so the operator
+sets the hostname once:
 
 ```yaml
 global:
@@ -252,11 +274,15 @@ global:
     hostname: dnpm.example.org
     tls: true
 authup:
+  auth:
+    existingSecret: '{{ .Values.global.dnpm.auth.secretName }}'
+    systemClientEnabled: true
   server:
     publicUrl: '{{ printf "%s://%s/auth/" (ternary "https" "http" .Values.global.dnpm.tls) .Values.global.dnpm.hostname }}'
     ingress:
       hostname: '{{ .Values.global.dnpm.hostname }}'
-      path: /auth
+      path: /auth(/|$)(.*)
+      pathType: ImplementationSpecific
 ```
 
 Deliberate deviations from compose: the Authup subchart keeps its own default
@@ -285,12 +311,30 @@ The compose reverse proxy defines the public contract of a node:
 | `/auth/` | authup:3000 | strip `/auth` |
 | `/api/*/peer2peer` | backend:9000 | strip `/api`, **mTLS required** |
 
-The chart renders one Ingress per route rather than one shared Ingress,
-because the rewrite is an annotation and annotations are per-Ingress. All of
-them share `global.dnpm.hostname`; the Authup route is rendered by the
-subchart, the other two by this chart. Gateway API `HTTPRoute` is supported in
-parallel and expresses the rewrite natively (`URLRewrite` /
-`ReplacePrefixMatch`), so it needs no controller-specific annotations.
+The chart renders **one Ingress per route** rather than the single shared
+Ingress `flame-hub` uses. Their shape works — one object, paths
+`/core(/|$)(.*)` … `/()(.*)`, a single `rewrite-target: /$2` that is the
+identity rewrite for the root path — but it costs them a hardcoded
+`{{ .Release.Name }}-authup-server-core` backend reference, because a parent
+cannot ask a subchart for its Service name. Per-route objects avoid that
+entirely: the Authup route is rendered by the Authup subchart itself (its
+ingress values, including `path`, `pathType` and `annotations`, are all
+tpl-rendered), and this chart renders only the routes it owns. All of them
+share `global.dnpm.hostname`.
+
+Default annotations follow what a token- and upload-heavy stack actually needs,
+which is where compose and `flame-hub` agree:
+
+| Annotation | Value | Why |
+|---|---|---|
+| `nginx.ingress.kubernetes.io/rewrite-target` | `/$2` | the `/api` and `/auth` prefix strip |
+| `nginx.ingress.kubernetes.io/proxy-body-size` | `0` | compose sets `client_max_body_size 0`; ETL uploads die on ingress-nginx's 1m default |
+| `nginx.ingress.kubernetes.io/proxy-buffer-size` | `16k` (`256k` on `/auth`) | large auth tokens; `flame-hub` learned this the hard way |
+| `nginx.ingress.kubernetes.io/proxy-read-timeout` / `-send-timeout` | `300` | long federated queries and uploads |
+
+Gateway API `HTTPRoute` is supported in parallel and expresses the rewrite
+natively (`URLRewrite` / `ReplacePrefixMatch`), so it needs no
+controller-specific annotations at all.
 
 Single-host with an `/api` prefix is not a style choice: `HATEOAS_HOST` is
 `<BASE_URL>/api`, and that URL is what a site registers with the broker and
@@ -463,7 +507,11 @@ controller.
 
 renovate with the `helm-values`, `helm-requirements` and `github-actions`
 managers: image tags in `values.yaml`, the Authup subchart version in
-`Chart.yaml`, and workflow actions, all as Conventional Commits.
+`Chart.yaml`, and workflow actions, all as Conventional Commits. Because the
+dependency is a *published* chart, this is the whole story —
+`PrivateAIM/helm`'s release-please `extra-files` jsonpath trick (bumping a
+dependency pin inside a consumer's `Chart.yaml` in the same release PR) exists
+for `file://` dependencies inside one repo and is not needed here.
 
 ## 5. Deliberate non-goals (with receipts)
 
@@ -493,7 +541,11 @@ than assumed:
 2. **The portal's OAuth2 client.** `NUXT_PUBLIC_AUTHUP_CLIENT_ID` defaults to
    `admin-console` in realm `master`, which compose relies on Authup seeding
    even though the admin console itself is not deployed. Confirm the seeding
-   is unconditional, or provision the client explicitly through the subchart.
+   is unconditional. If it is not, the fallback is already proven: `flame-hub`
+   provisions its permission taxonomy, roles and clients declaratively through
+   a ConfigMap mounted at Authup's `FileProvisioningSource` directory
+   (`authup.server.provisioning.existingConfigMap`), and this chart would
+   provision the portal's client the same way.
 3. **Read-only root filesystem** per image, to be settled in the kind matrix
    rather than claimed here.
 4. **ingress-nginx route ordering** for the peer2peer/ETL sub-path guards, to
