@@ -20,24 +20,27 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
     steps:
       - uses: googleapis/release-please-action@v4
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  # Runs on every master push. hevi compares Chart.yaml's version against the
-  # published releases (cr --skip-existing) and against the OCI registry
-  # (push-skip-existing), so this is an idempotent no-op until the release-please
-  # PR carrying a version bump is merged. Do NOT gate this on release-please
-  # outputs: the chart package uses skip-github-release (chart-releaser owns tags
-  # + releases), so releases_created never fires for it.
+  # release-please owns a root package ("."), release-type simple, linked to the
+  # chart package by the linked-versions plugin so both carry one version. The
+  # root package produces a real GitHub release, so releases_created fires
+  # honestly on every actual release and this gate is not a no-op: publishing
+  # runs on a real release-please release, or on a manual workflow_dispatch
+  # (the recovery path for a publish that failed on its own after the version
+  # bump already merged).
   publish:
     runs-on: ubuntu-latest
     needs: release-please
     # release-please is skipped on workflow_dispatch, and a skipped dependency
     # would skip this job too without an explicit condition.
-    if: ${{ !cancelled() && needs.release-please.result != 'failure' }}
+    if: ${{ !cancelled() && needs.release-please.result != 'failure' && (needs.release-please.outputs.releases_created == 'true' || github.event_name == 'workflow_dispatch') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

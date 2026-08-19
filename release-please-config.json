@@ -4,6 +4,10 @@
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": true,
   "packages": {
+    ".": {
+      "component": "root",
+      "release-type": "simple"
+    },
     "charts/dnpm-dip": {
       "component": "dnpm-dip",
       "release-type": "helm",
@@ -12,5 +16,15 @@
         "README.md"
       ]
     }
-  }
+  },
+  "plugins": [
+    {
+      "type": "linked-versions",
+      "groupName": "global",
+      "components": [
+        "root",
+        "dnpm-dip"
+      ]
+    }
+  ]
 }

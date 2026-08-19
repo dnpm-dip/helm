@@ -481,13 +481,29 @@ manifest. `appVersion` tracks the api-gateway release the chart is validated
 against, not the deployment repo's version and not the chart version.
 Conventional Commits with the chart name as scope (`feat(dnpm-dip): ...`).
 
-Publishing is `tada5hi/hevi@v2` on every master push, ungated on
-release-please outputs (the same reasoning as `authup/helm`: with
-`skip-github-release`, `releases_created` never fires, so gating would make
-publishing unreachable), idempotent through `--skip-existing` and
-`push-skip-existing`, plus a `workflow_dispatch` recovery path. Artifacts:
-GitHub release `dnpm-dip-<version>`, `index.yaml` on `gh-pages`, and
-`oci://ghcr.io/dnpm-dip/helm`.
+A `skip-github-release` chart package with no other package starves
+release-please of a real release: `releases_created` never fires, so a
+publish step cannot honestly gate on it, and worse, the label bookkeeping
+deadlocks. release-please marks its release PR `autorelease: pending` and only
+clears that label in the release step it is told to skip; after the first
+merged release PR every later run then aborts PR creation with "There are
+untagged, merged release PRs outstanding" while still exiting 0, so releases
+silently stop. `PrivateAIM/helm` hit this and fixed it with a root package
+(`"."`, `component: root`, `release-type: simple`) that owns a real GitHub
+release, joined to the chart package by the `linked-versions` plugin
+(`groupName: global`, components `root` and `dnpm-dip`) so both carry one
+version and one manifest/version-file update lands in the same release PR.
+This chart adopts the same mechanism: `version.txt` is the root package's
+version file, `.release-please-manifest.json` tracks both `.` and
+`charts/dnpm-dip`, and the chart package keeps `skip-github-release` (chart-
+releaser, not release-please, still owns the chart's tag and release).
+
+Publishing is `tada5hi/hevi@v2` on every master push, gated on
+`releases_created` from the root package's real release (idempotent through
+`--skip-existing` and `push-skip-existing` on top of that), plus a retained
+`workflow_dispatch` recovery path for a publish that failed on its own after
+a version bump already merged. Artifacts: GitHub release `dnpm-dip-<version>`,
+`index.yaml` on `gh-pages`, and `oci://ghcr.io/dnpm-dip/helm`.
 
 ### 4.2 CI
 
