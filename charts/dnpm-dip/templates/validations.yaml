@@ -32,25 +32,41 @@ heading rather than interleaving.
 
 {{/* The subchart cannot call this chart's helpers with this chart's values, so
      the shared Secret name is written twice (this chart's own resolved
-     dnpm.auth.secretName and authup.auth.existingSecret). Both render here,
-     in one context, so a mismatch fails at render instead of at login. $ours
-     MUST go through the dnpm.auth.secretName helper (_secrets.tpl), not a
-     direct read of the dnpm.auth.secretName VALUE: the helper additionally
-     honors auth.existingSecret, so an operator who points this chart at an
-     existing Secret via auth.existingSecret (without also updating
-     authup.auth.existingSecret to match) is still caught here instead of
-     silently comparing against the unused default. Enablement is read
-     through the dnpm.authup.enabled helper (see _authup.tpl) rather than a
-     direct dotted reference to authup's "enabled" child: that key is
-     deliberately never defaulted in values.yaml (an Authup 0.2.0 schema
-     constraint), so a literal dotted reference here would both be a
-     values-coverage false positive and evaluate wrong when the key is
+     global.dnpm.auth.secretName and authup.auth.existingSecret). Both render
+     here, in one context, so a mismatch fails at render instead of at login.
+     $ours MUST go through the dnpm.auth.secretName helper (_secrets.tpl),
+     not a direct read of the global.dnpm.auth.secretName VALUE: the helper
+     additionally honors auth.existingSecret, so an operator who points this
+     chart at an existing Secret via auth.existingSecret (without also
+     updating authup.auth.existingSecret to match) is still caught here
+     instead of silently comparing against the unused default. Enablement is
+     read through the dnpm.authup.enabled helper (see _authup.tpl) rather
+     than a direct dotted reference to authup's "enabled" child: that key is
+     deliberately never defaulted in values.yaml (Authup's root values
+     schema is closed and declares no "enabled" property, even as of 0.2.2
+     which reopened "global"), so a literal dotted reference here would both
+     be a values-coverage false positive and evaluate wrong when the key is
      absent (the default, meaning "enabled"). */}}
 {{- if include "dnpm.authup.enabled" . -}}
 {{- $ours := include "dnpm.auth.secretName" . -}}
 {{- $theirs := include "dnpm.tplvalues.render" (dict "value" (.Values.authup.auth.existingSecret | default "") "context" .) -}}
 {{- if ne $ours $theirs -}}
-{{- fail (printf "dnpm-dip: dnpm.auth.secretName (%s) and authup.auth.existingSecret (%s) must name the same Secret" $ours $theirs) -}}
+{{- fail (printf "dnpm-dip: global.dnpm.auth.secretName (%s) and authup.auth.existingSecret (%s) must name the same Secret" $ours $theirs) -}}
+{{- end -}}
+{{/* Same class of bug as the name guard above: the Secret's NAME is
+     checked, but the KEY inside it that carries the system client secret
+     was not, so a mismatched key would silently read an empty/wrong value
+     at boot instead of failing at render. Compares this chart's own
+     auth.secretKeys.systemClientSecretKey against
+     authup.auth.secretKeys.systemClientSecretKey only when the latter is
+     explicitly set, since Authup defaults it to the same
+     "system-client-secret" literal this chart already defaults to. */}}
+{{- if .Values.authup.auth.secretKeys -}}
+{{- if .Values.authup.auth.secretKeys.systemClientSecretKey -}}
+{{- if ne .Values.auth.secretKeys.systemClientSecretKey .Values.authup.auth.secretKeys.systemClientSecretKey -}}
+{{- fail (printf "dnpm-dip: auth.secretKeys.systemClientSecretKey (%s) and authup.auth.secretKeys.systemClientSecretKey (%s) must name the same key" .Values.auth.secretKeys.systemClientSecretKey .Values.authup.auth.secretKeys.systemClientSecretKey) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

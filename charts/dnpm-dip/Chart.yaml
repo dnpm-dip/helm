@@ -20,7 +20,7 @@ maintainers:
     url: https://github.com/tada5hi
 dependencies:
   - name: authup
-    version: 0.2.0
+    version: 0.2.2
     repository: oci://ghcr.io/authup/helm
     condition: authup.enabled
 annotations:

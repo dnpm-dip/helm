@@ -21,13 +21,13 @@ Usage: {{ include "dnpm.secret.rawValue" (dict "secretName" "name" "key" "k" "va
 
 {{/*
 Name of the shared auth Secret. Both this chart and the Authup subchart resolve
-it from dnpm.auth.secretName, so neither has to guess a name the other
+it from global.dnpm.auth.secretName, so neither has to guess a name the other
 generated.
 */}}
 {{- define "dnpm.auth.secretName" -}}
 {{- if .Values.auth.existingSecret -}}
 {{- include "dnpm.tplvalues.render" (dict "value" .Values.auth.existingSecret "context" .) -}}
 {{- else -}}
-{{- include "dnpm.tplvalues.render" (dict "value" .Values.dnpm.auth.secretName "context" .) -}}
+{{- include "dnpm.tplvalues.render" (dict "value" .Values.global.dnpm.auth.secretName "context" .) -}}
 {{- end -}}
 {{- end -}}

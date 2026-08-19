@@ -13,31 +13,25 @@ global:
   # the Authup subchart's own global.defaultStorageClass so setting it here
   # also applies to Authup's built-in PostgreSQL/MySQL/Valkey PVCs.
   defaultStorageClass: ""
-
-## @section Node
-
-# -- Cross-chart DNPM:DIP settings, read by this chart's own URL derivation
-# (backend/portal) and by the Authup wiring below. Deliberately NOT under
-# `global`: the Authup subchart (authup/helm 0.2.0) ships a values.schema.json
-# with `additionalProperties: false` on `global`, allowing only imageRegistry,
-# imagePullSecrets and defaultStorageClass. Any other key placed under
-# `global` (this block included) makes `helm template`/`install` fail the
-# moment authup.enabled=true, since Helm shares the whole `global` map with
-# every subchart regardless of whether that subchart's own templates read it.
-# A consequence: authup.server.publicUrl/trustedOrigins/ingress.hostname below
-# cannot auto-derive from dnpm.hostname the way earlier design notes assumed;
-# set them explicitly if Authup needs to be routed under the shared hostname.
-dnpm:
-  # -- Public hostname of the node, shared by every route ("" = no ingress)
-  hostname: ""
-  # -- Serve the public hostname over https
-  tls: false
-  auth:
-    # -- Name of the Secret holding the Authup admin password and system
-    # client secret. Rendered as a template on both sides: this chart creates
-    # it, the Authup subchart reads it through authup.auth.existingSecret.
-    # Overriding it here means overriding authup.auth.existingSecret too.
-    secretName: '{{ .Release.Name }}-dnpm-auth'
+  # -- Cross-chart DNPM:DIP settings, read by this chart's own URL derivation
+  # (backend/portal) and by the Authup wiring below. Must live under global:
+  # Helm only shares global values with subcharts, and the Authup subchart's
+  # server.publicUrl/trustedOrigins/ingress.hostname below are tpl-rendered
+  # in ITS OWN context, so they can only see this data if it arrives via
+  # global. Requires authup/helm >= 0.2.2: 0.2.0 and 0.2.1 shipped a closed
+  # (additionalProperties: false) global schema node that rejected this key
+  # outright, aborting the render the moment authup.enabled=true.
+  dnpm:
+    # -- Public hostname of the node, shared by every route ("" = no ingress)
+    hostname: ""
+    # -- Serve the public hostname over https
+    tls: false
+    auth:
+      # -- Name of the Secret holding the Authup admin password and system
+      # client secret. Rendered as a template on both sides: this chart creates
+      # it, the Authup subchart reads it through authup.auth.existingSecret.
+      # Overriding it here means overriding authup.auth.existingSecret too.
+      secretName: '{{ .Release.Name }}-dnpm-auth'
 
 ## @section Common
 
@@ -72,14 +66,14 @@ site:
 
 backend:
   # -- Browser-facing base URL of the backend API. Empty derives it from
-  # dnpm.hostname and dnpm.tls (<publicBaseUrl>/api).
+  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/api).
   publicUrl: ""
 
 ## @section Portal
 
 portal:
   # -- Browser-facing base URL of the portal. Empty derives it from
-  # dnpm.hostname and dnpm.tls (<publicBaseUrl>/).
+  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/).
   publicUrl: ""
 
 ## @section Authup (subchart)
@@ -92,12 +86,13 @@ portal:
 # offers can be set here as well.
 #
 # NOTE on `enabled`: deliberately NOT declared with a default value here.
-# Authup/helm 0.2.0's own values.schema.json is `additionalProperties: false`
-# at chart ROOT too, so an `enabled: true` key merged into the subchart's own
-# values (exactly what Chart.yaml's `condition: authup.enabled` needs present
-# to gate rendering) fails Authup's schema validation the moment the subchart
-# actually renders. Helm treats an unresolved condition path as "included" by
-# default, so omitting the key here still deploys Authup by default; set
+# Authup/helm's own values.schema.json is `additionalProperties: false` at
+# chart ROOT (global is open again as of 0.2.2, but root is not), so an
+# `enabled: true` key merged into the subchart's own values (exactly what
+# Chart.yaml's `condition: authup.enabled` needs present to gate rendering)
+# fails Authup's schema validation the moment the subchart actually renders.
+# Helm treats an unresolved condition path as "included" by default, so
+# omitting the key here still deploys Authup by default; set
 # `--set authup.enabled=false` to disable it (this chart's own templates read
 # the value through the dnpm.authup.enabled helper in _authup.tpl, which
 # never spells out a direct dotted reference to this key, so it does not
@@ -110,26 +105,34 @@ authup:
   adminConsole:
     enabled: false
   auth:
-    # -- Must name the same Secret as dnpm.auth.secretName
+    # -- Must name the same Secret as global.dnpm.auth.secretName
     existingSecret: '{{ .Release.Name }}-dnpm-auth'
     # -- The backend authenticates as the built-in system client
     systemClientEnabled: true
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Override Authup's own secret key names (e.g. systemClientSecretKey)
+    # if the shared Secret uses non-default keys. Empty by default: Authup's
+    # own "system-client-secret" default already matches
+    # auth.secretKeys.systemClientSecretKey below; set
+    # systemClientSecretKey here only to diverge from it deliberately, and
+    # the guard in validations.yaml will catch an accidental mismatch.
+    secretKeys: {}
   server:
-    # -- Cannot auto-derive from dnpm.hostname (see the `authup:` note above):
-    # Authup's own global schema rejects the extra key needed to share it.
-    # Set explicitly (e.g. "https://dnpm.example.org/auth/") to route Authup
-    # under the shared hostname; "" falls back to Authup's own
-    # ingress-derived default.
-    publicUrl: ""
-    # -- See server.publicUrl above: cannot auto-derive from dnpm.hostname.
-    # Set explicitly to the portal's origin (e.g. "https://dnpm.example.org")
-    # or every login dead-ends.
-    trustedOrigins: []
+    # -- Derived from global.dnpm.*, rendered in the subchart's own context
+    # (requires authup/helm >= 0.2.2, see global.dnpm's comment above)
+    publicUrl: '{{ if .Values.global.dnpm.hostname }}{{ ternary "https" "http" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}'
+    # -- The portal's origin must be trusted or every login dead-ends.
+    # A list because Authup's schema types trustedOrigins strictly as an
+    # array even though it also documents comma-separated-string support;
+    # each element is tpl-rendered independently in the subchart's context.
+    trustedOrigins:
+      - '{{ if .Values.global.dnpm.hostname }}{{ ternary "https" "http" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}'
     ingress:
       # -- Route /auth on the shared hostname to Authup
       enabled: false
-      # -- See server.publicUrl above: set explicitly, cannot derive from dnpm.hostname
-      hostname: ""
+      hostname: '{{ .Values.global.dnpm.hostname }}'
       path: /auth(/|$)(.*)
       pathType: ImplementationSpecific
       annotations:
@@ -141,8 +144,10 @@ authup:
 externalAuthup:
   # -- Browser-facing Authup URL when authup.enabled=false (tpl-rendered)
   url: ""
-  # -- In-cluster Authup URL for the backend and the portal's SSR side
-  # ("" = derived from the subchart's Service)
+  # -- In-cluster Authup URL for the backend and the portal's SSR side. "" =
+  # derived from the subchart's own Service when authup.enabled=true, or
+  # from externalAuthup.url (falling back to the derived public URL) when
+  # authup.enabled=false and no in-cluster address is reachable otherwise.
   internalUrl: ""
   # -- OAuth2 client the backend authenticates as
   clientId: system
