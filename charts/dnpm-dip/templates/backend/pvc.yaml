@@ -1,0 +1,25 @@
+{{/*
+The backend's /dnpm_data volume: records, logs and the HGNC gene set. Renders
+only when persistence.enabled and no existingClaim is set; otherwise the
+caller-supplied claim is used as-is (see dnpm.backend.pvcName / dnpm.backend.volumes
+in _backend-env.tpl). helm.sh/resource-policy: keep survives a chart
+uninstall, since the PVC holds a node's own accumulated data, not
+regenerable chart state.
+*/}}
+{{- if and .Values.backend.persistence.enabled (not .Values.backend.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "dnpm.backend.pvcName" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "backend") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+    {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  accessModes: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.persistence.accessModes "context" $) | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.backend.persistence.size | quote }}
+  {{- include "dnpm.storageClass" (dict "persistence" .Values.backend.persistence "global" .Values.global) | nindent 2 }}
+{{- end }}

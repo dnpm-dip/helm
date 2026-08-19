@@ -1,0 +1,150 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dnpm.backend.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "backend") | nindent 4 }}
+  annotations: {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  replicas: {{ .Values.backend.replicaCount }}
+  # Recreate, not RollingUpdate (and not a value): the backend holds a
+  # ReadWriteOnce PersistentVolumeClaim for /dnpm_data. A rolling update would
+  # try to schedule the new pod while the old one still holds the volume and
+  # deadlock waiting for it to attach.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "dnpm.matchLabels" (dict "context" $ "component" "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "dnpm.labels" (dict "context" $ "component" "backend") | nindent 8 }}
+        {{- if .Values.backend.podLabels }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.podLabels "context" $) | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- if not .Values.backend.disableRestartOnChanges }}
+        checksum/env: {{ include "dnpm.backend.configEnv" . | sha256sum }}
+        {{- if not .Values.backend.existingConfigMap }}
+        checksum/config: {{ include (print $.Template.BasePath "/backend/configmap-config.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if not .Values.auth.existingSecret }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.backend.podAnnotations }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.podAnnotations "context" $) | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "dnpm.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "dnpm.images.pullSecrets" (dict "images" (list .Values.backend.image) "global" .Values.global "context" $) | nindent 6 }}
+      {{- if .Values.backend.podSecurityContext.enabled }}
+      securityContext: {{- include "dnpm.podSecurityContext" .Values.backend.podSecurityContext | nindent 8 }}
+      {{- end }}
+      {{- if .Values.backend.priorityClassName }}
+      priorityClassName: {{ .Values.backend.priorityClassName }}
+      {{- end }}
+      {{- if .Values.backend.hostAliases }}
+      hostAliases: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.hostAliases "context" $) | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.backend.terminationGracePeriodSeconds }}
+      {{- if .Values.backend.affinity }}
+      affinity: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.affinity "context" $) | nindent 8 }}
+      {{- else if .Values.backend.podAntiAffinityPreset }}
+      affinity: {{- include "dnpm.affinity" (dict "context" $ "component" "backend" "preset" .Values.backend.podAntiAffinityPreset) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.backend.nodeSelector }}
+      nodeSelector: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.nodeSelector "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.backend.tolerations }}
+      tolerations: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.tolerations "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.backend.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- include "dnpm.topologySpreadConstraints" (dict "context" $ "component" "backend" "constraints" .Values.backend.topologySpreadConstraints) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.backend.initContainers }}
+      initContainers: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.initContainers "context" $) | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: backend
+          image: {{ include "dnpm.images.image" (dict "imageRoot" .Values.backend.image "global" .Values.global "chart" .Chart) }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          {{- if .Values.backend.containerSecurityContext.enabled }}
+          securityContext: {{- include "dnpm.containerSecurityContext" .Values.backend.containerSecurityContext | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backend.diagnosticMode.enabled }}
+          command: {{- toYaml .Values.backend.diagnosticMode.command | nindent 12 }}
+          args: {{- toYaml .Values.backend.diagnosticMode.args | nindent 12 }}
+          {{- else }}
+          {{- if .Values.backend.command }}
+          command: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.command "context" $) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backend.args }}
+          args: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.args "context" $) | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ printf "%s-env" (include "dnpm.backend.fullname" .) }}
+            {{- if .Values.backend.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ include "dnpm.tplvalues.render" (dict "value" .Values.backend.extraEnvVarsCM "context" $) }}
+            {{- end }}
+            {{- if .Values.backend.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ include "dnpm.tplvalues.render" (dict "value" .Values.backend.extraEnvVarsSecret "context" $) }}
+            {{- end }}
+          env: {{- include "dnpm.backend.secretEnv" . | nindent 12 }}
+            {{- if .Values.backend.extraEnvVars }}
+            {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.extraEnvVars "context" $) | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 9000
+              protocol: TCP
+          {{- if not .Values.backend.diagnosticMode.enabled }}
+          {{- if .Values.backend.customStartupProbe }}
+          startupProbe: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.customStartupProbe "context" $) | nindent 12 }}
+          {{- else if .Values.backend.startupProbe.enabled }}
+          startupProbe:
+            httpGet:
+              path: /peer2peer/status
+              port: http
+            {{- omit .Values.backend.startupProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backend.customLivenessProbe }}
+          livenessProbe: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.customLivenessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.backend.livenessProbe.enabled }}
+          livenessProbe:
+            httpGet:
+              path: /peer2peer/status
+              port: http
+            {{- omit .Values.backend.livenessProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backend.customReadinessProbe }}
+          readinessProbe: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.customReadinessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.backend.readinessProbe.enabled }}
+          readinessProbe:
+            httpGet:
+              path: /peer2peer/status
+              port: http
+            {{- omit .Values.backend.readinessProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- if .Values.backend.resources }}
+          resources: {{- toYaml .Values.backend.resources | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backend.lifecycleHooks }}
+          lifecycle: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.lifecycleHooks "context" $) | nindent 12 }}
+          {{- end }}
+          volumeMounts: {{- include "dnpm.backend.volumeMounts" . | nindent 12 }}
+            {{- if .Values.backend.extraVolumeMounts }}
+            {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.extraVolumeMounts "context" $) | nindent 12 }}
+            {{- end }}
+        {{- if .Values.backend.sidecars }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.sidecars "context" $) | nindent 8 }}
+        {{- end }}
+      volumes: {{- include "dnpm.backend.volumes" . | nindent 8 }}
+        {{- if .Values.backend.extraVolumes }}
+        {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.extraVolumes "context" $) | nindent 8 }}
+        {{- end }}

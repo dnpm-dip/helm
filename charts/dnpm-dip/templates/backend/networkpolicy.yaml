@@ -1,0 +1,54 @@
+{{- if .Values.backend.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "dnpm.backend.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "backend") | nindent 4 }}
+  annotations: {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "dnpm.matchLabels" (dict "context" $ "component" "backend") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - port: 9000
+          protocol: TCP
+      {{- if not .Values.backend.networkPolicy.allowExternal }}
+      from:
+        - podSelector:
+            matchLabels: {{- include "dnpm.matchLabels" (dict "context" $ "component" "portal") | nindent 14 }}
+        {{- if .Values.backend.networkPolicy.ingressPodMatchLabels }}
+        - podSelector:
+            matchLabels: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.networkPolicy.ingressPodMatchLabels "context" $) | nindent 14 }}
+        {{- end }}
+        {{- if .Values.backend.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.networkPolicy.ingressNSMatchLabels "context" $) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+    {{- if .Values.backend.networkPolicy.extraIngress }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.networkPolicy.extraIngress "context" $) | nindent 4 }}
+    {{- end }}
+  egress:
+    {{- if .Values.backend.networkPolicy.allowExternalEgress }}
+    - {}
+    {{- else }}
+    # DNS
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Authup / broker proxy within the release
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- end }}
+    {{- if .Values.backend.networkPolicy.extraEgress }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.networkPolicy.extraEgress "context" $) | nindent 4 }}
+    {{- end }}
+{{- end }}

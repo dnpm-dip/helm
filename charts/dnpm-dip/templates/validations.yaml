@@ -93,3 +93,20 @@ heading rather than interleaving.
 {{- if and (eq .Values.backend.connector.type "broker") (not .Values.brokerProxy.enabled) (not .Values.backend.connector.broker.baseUrl) -}}
 {{- fail "dnpm-dip: the broker connector needs brokerProxy.enabled=true or an explicit backend.connector.broker.baseUrl" -}}
 {{- end -}}
+
+{{/* -- Backend workload -- */}}
+
+{{/* The api-gateway keeps records, logs and the HGNC gene set on /dnpm_data,
+     a single ReadWriteOnce PersistentVolumeClaim. A second replica would
+     either fail to schedule (both pods wanting the same RWO volume) or
+     split-brain the node's data. A named failure beats a scheduling
+     deadlock. */}}
+{{- if gt (int .Values.backend.replicaCount) 1 -}}
+{{- fail "dnpm-dip: the backend runs as a single replica; it keeps records and the HGNC gene set on a ReadWriteOnce volume" -}}
+{{- end -}}
+{{/* backend.persistence.enabled=false runs /dnpm_data as an emptyDir: every
+     restart loses every record. Require an explicit opt-in rather than let
+     that happen silently. */}}
+{{- if and (not .Values.backend.persistence.enabled) (not .Values.backend.persistence.acknowledgeEphemeral) -}}
+{{- fail "dnpm-dip: backend.persistence.enabled=false loses every record on restart; set backend.persistence.acknowledgeEphemeral=true to accept that" -}}
+{{- end -}}

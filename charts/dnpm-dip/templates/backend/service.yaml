@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dnpm.backend.fullname" . }}
+  namespace: {{ include "dnpm.namespace" . | quote }}
+  labels: {{- include "dnpm.labels" (dict "context" $ "component" "backend") | nindent 4 }}
+  annotations:
+    {{- include "dnpm.annotations" (dict "context" $) | nindent 4 }}
+    {{- if .Values.backend.service.annotations }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.service.annotations "context" $) | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ .Values.backend.service.type }}
+  {{- if and .Values.backend.service.clusterIP (eq .Values.backend.service.type "ClusterIP") }}
+  clusterIP: {{ .Values.backend.service.clusterIP }}
+  {{- end }}
+  {{- if eq .Values.backend.service.type "LoadBalancer" }}
+  {{- if .Values.backend.service.loadBalancerIP }}
+  loadBalancerIP: {{ .Values.backend.service.loadBalancerIP }}
+  {{- end }}
+  {{- if .Values.backend.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges: {{- toYaml .Values.backend.service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  {{- end }}
+  {{- if or (eq .Values.backend.service.type "LoadBalancer") (eq .Values.backend.service.type "NodePort") }}
+  externalTrafficPolicy: {{ .Values.backend.service.externalTrafficPolicy | quote }}
+  {{- end }}
+  {{- if .Values.backend.service.sessionAffinity }}
+  sessionAffinity: {{ .Values.backend.service.sessionAffinity }}
+  {{- end }}
+  {{- if .Values.backend.service.sessionAffinityConfig }}
+  sessionAffinityConfig: {{- toYaml .Values.backend.service.sessionAffinityConfig | nindent 4 }}
+  {{- end }}
+  ports:
+    - name: http
+      port: {{ .Values.backend.service.ports.http }}
+      targetPort: http
+      protocol: TCP
+      {{- if and (or (eq .Values.backend.service.type "NodePort") (eq .Values.backend.service.type "LoadBalancer")) .Values.backend.service.nodePorts.http }}
+      nodePort: {{ .Values.backend.service.nodePorts.http }}
+      {{- end }}
+    {{- if .Values.backend.service.extraPorts }}
+    {{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.service.extraPorts "context" $) | nindent 4 }}
+    {{- end }}
+  selector: {{- include "dnpm.matchLabels" (dict "context" $ "component" "backend") | nindent 4 }}

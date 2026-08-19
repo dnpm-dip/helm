@@ -90,3 +90,58 @@ name from AUTHUP_URL's literal value.
 - name: AUTHUP_URL
   value: {{ printf "client://%s:$(DNPM_AUTHUP_CLIENT_SECRET)@%s" (include "dnpm.authup.clientId" .) (include "dnpm.authup.internalUrl" .) | quote }}
 {{- end -}}
+
+{{/*
+Name of the config ConfigMap mounted at /dnpm_config: backend.existingConfigMap
+wins, otherwise the chart-managed one from configmap-config.yaml. Single
+source shared by that ConfigMap's own metadata.name and the volume that
+mounts it here, so the two can never diverge.
+*/}}
+{{- define "dnpm.backend.configMapName" -}}
+{{- if .Values.backend.existingConfigMap -}}
+{{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.existingConfigMap "context" .) -}}
+{{- else -}}
+{{- printf "%s-config" (include "dnpm.backend.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Name of the PersistentVolumeClaim backing /dnpm_data: backend.persistence.existingClaim
+wins, otherwise the chart-managed one from pvc.yaml. Single source shared by
+that PVC's own metadata.name and the volume that claims it here.
+*/}}
+{{- define "dnpm.backend.pvcName" -}}
+{{- if .Values.backend.persistence.existingClaim -}}
+{{- include "dnpm.tplvalues.render" (dict "value" .Values.backend.persistence.existingClaim "context" .) -}}
+{{- else -}}
+{{- printf "%s-data" (include "dnpm.backend.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Shared volumes / volumeMounts for the backend container. The config
+ConfigMap (the three files the entrypoint passes unconditionally, see
+configmap-config.yaml) mounts read-only at /dnpm_config; the data volume
+(the PVC, or an emptyDir when persistence is off, accepting data loss on
+every restart) mounts read-write at /dnpm_data.
+*/}}
+{{- define "dnpm.backend.volumeMounts" -}}
+- name: config
+  mountPath: /dnpm_config
+  readOnly: true
+- name: data
+  mountPath: /dnpm_data
+{{- end -}}
+
+{{- define "dnpm.backend.volumes" -}}
+- name: config
+  configMap:
+    name: {{ include "dnpm.backend.configMapName" . }}
+- name: data
+  {{- if .Values.backend.persistence.enabled }}
+  persistentVolumeClaim:
+    claimName: {{ include "dnpm.backend.pvcName" . }}
+  {{- else }}
+  emptyDir: {}
+  {{- end }}
+{{- end -}}

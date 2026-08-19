@@ -65,6 +65,9 @@ site:
 ## @section Backend (api-gateway)
 
 backend:
+  # -- Number of backend replicas. Only 1 is supported: the node keeps
+  # records, logs and the HGNC gene set on a ReadWriteOnce volume
+  replicaCount: 1
   # -- Public API URL ("" = <global.dnpm.hostname>/api). Must match what the
   # broker knows about this site
   publicUrl: ""
@@ -128,6 +131,233 @@ backend:
   # Note the distinction from backend.configFiles above, which holds raw file
   # content for the three mounted config files, not environment variables
   config: {}
+  image:
+    # -- Backend image registry
+    registry: ghcr.io
+    # -- Backend image repository
+    repository: dnpm-dip/api-gateway
+    # -- Backend image tag
+    tag: "1.3.2"
+    # -- Backend image pull policy
+    pullPolicy: IfNotPresent
+  persistence:
+    # -- Persist /dnpm_data on a PersistentVolumeClaim
+    enabled: true
+    # -- Volume size
+    size: 10Gi
+    # -- Storage class ("" = cluster default)
+    storageClass: ""
+    # -- Access modes
+    accessModes:
+      - ReadWriteOnce
+    # -- Use an existing claim instead of creating one
+    existingClaim: ""
+    # -- Run without a volume, accepting data loss on every restart
+    acknowledgeEphemeral: false
+  # -- Skip the rolling restart when the config or the secrets change
+  disableRestartOnChanges: false
+  # -- Override the container command
+  command: []
+  # -- Override the container args
+  args: []
+  # -- Extra environment variables for the backend container
+  extraEnvVars: []
+  # -- Extra ConfigMap with environment variables (tpl-rendered name)
+  extraEnvVarsCM: ""
+  # -- Extra Secret with environment variables (tpl-rendered name)
+  extraEnvVarsSecret: ""
+  # -- Extra volumes (tpl-rendered)
+  extraVolumes: []
+  # -- Extra volume mounts (tpl-rendered)
+  extraVolumeMounts: []
+  # -- Init containers (tpl-rendered)
+  initContainers: []
+  # -- Sidecar containers (tpl-rendered)
+  sidecars: []
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Container lifecycle hooks
+  lifecycleHooks: {}
+  # -- Pod host aliases
+  hostAliases: []
+  # -- Pod termination grace period
+  terminationGracePeriodSeconds: 30
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod annotations (tpl-rendered)
+  podAnnotations: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod labels (tpl-rendered)
+  podLabels: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Pod security context
+  podSecurityContext:
+    enabled: true
+    fsGroup: 1000
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Container security context. readOnlyRootFilesystem defaults to false:
+  # whether the api-gateway image tolerates a read-only root is an open
+  # design item, to be settled against the real image (DESIGN.md open item 3)
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+    readOnlyRootFilesystem: false
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Backend container resources
+  resources:
+    # @schema
+    # additionalProperties: true
+    # @schema
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    # @schema
+    # additionalProperties: true
+    # @schema
+    limits:
+      memory: 2Gi
+  startupProbe:
+    # -- Enable the startup probe. JVM boot, catalog loading and the first
+    # HGNC gene-set fetch all happen before the first response
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 60
+    successThreshold: 1
+  livenessProbe:
+    # -- Enable the liveness probe (GET /peer2peer/status, the image's own healthcheck)
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  readinessProbe:
+    # -- Enable the readiness probe (GET /peer2peer/status, the image's own healthcheck)
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Custom startup probe overriding the structured one
+  customStartupProbe: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Custom liveness probe
+  customLivenessProbe: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Custom readiness probe
+  customReadinessProbe: {}
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Node selector
+  nodeSelector: {}
+  # -- Tolerations
+  tolerations: []
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- Affinity (overrides the anti-affinity preset when set)
+  affinity: {}
+  # -- Pod anti-affinity preset: soft, hard or ""
+  podAntiAffinityPreset: soft
+  # -- Topology spread constraints (a missing labelSelector is filled with the pod's selector labels)
+  topologySpreadConstraints: []
+  # -- Priority class name
+  priorityClassName: ""
+  service:
+    # -- Service type
+    type: ClusterIP
+    ports:
+      # -- Service HTTP port (the container port is fixed at 9000)
+      http: 9000
+    nodePorts:
+      # -- Node port ("" = auto-assign)
+      http: ""
+    # -- Static cluster IP
+    clusterIP: ""
+    # -- LoadBalancer IP
+    loadBalancerIP: ""
+    # -- LoadBalancer source ranges
+    loadBalancerSourceRanges: []
+    # -- External traffic policy
+    externalTrafficPolicy: Cluster
+    # -- Session affinity
+    sessionAffinity: None
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Session affinity config
+    sessionAffinityConfig: {}
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Service annotations (tpl-rendered)
+    annotations: {}
+    # -- Extra service ports
+    extraPorts: []
+  pdb:
+    # -- Create a PodDisruptionBudget for the backend
+    create: false
+    # -- Minimum available pods
+    minAvailable: ""
+    # -- Maximum unavailable pods (defaults to 1 when both are empty)
+    maxUnavailable: ""
+  networkPolicy:
+    # -- Create a NetworkPolicy for the backend
+    enabled: false
+    # -- Allow ingress from anywhere. When false, only the release's portal
+    # pods and the configured selectors may connect
+    allowExternal: true
+    # -- Allow all egress
+    allowExternalEgress: true
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Pod labels allowed to connect when allowExternal is false
+    ingressPodMatchLabels: {}
+    # @schema
+    # additionalProperties: true
+    # @schema
+    # -- Namespace labels allowed to connect when allowExternal is false
+    ingressNSMatchLabels: {}
+    # -- Extra ingress rules
+    extraIngress: []
+    # -- Extra egress rules
+    extraEgress: []
+  diagnosticMode:
+    # -- Start the container with a sleep command and disable probes (debugging)
+    enabled: false
+    # -- Command overriding the container's command in diagnostic mode
+    command:
+      - sleep
+    # -- Args overriding the container's args in diagnostic mode
+    args:
+      - infinity
 
 ## @section Portal
 
