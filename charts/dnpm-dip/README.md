@@ -596,7 +596,7 @@ NOTES warning whenever generated credentials are in play.
 | portal.route.annotations | object | `{}` | HTTPRoute annotations |
 | portal.route.enabled | bool | `false` | Create a Gateway API HTTPRoute for the portal |
 | portal.route.filters | list | `[]` | Rule filters (tpl-rendered), e.g. a URLRewrite stripping a sub-path |
-| portal.route.hostnames | list | `[]` | Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname; only the host survives, a public-URL path is expressed by matches below) |
+| portal.route.hostnames | list | `[]` | Route hostnames ([] = derived from global.dnpm.portalPublicUrl / global.dnpm.hostname; only the host survives, a public-URL path is expressed by matches below) |
 | portal.route.matches | list | `[]` | Rule matches (tpl-rendered). [] is the Gateway API's PathPrefix "/" catch-all, which is correct for the portal: it serves the site root and the backend's route claims the more specific /api prefix. A portal under a sub-path needs its own matches plus a stripping filter |
 | portal.route.parentRefs | list | `[]` | Gateway parentRefs |
 | portal.service.annotations | object | `{}` | Service annotations (tpl-rendered) |

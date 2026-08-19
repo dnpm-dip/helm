@@ -882,8 +882,9 @@ portal:
   route:
     # -- Create a Gateway API HTTPRoute for the portal
     enabled: false
-    # -- Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname;
-    # only the host survives, a public-URL path is expressed by matches below)
+    # -- Route hostnames ([] = derived from global.dnpm.portalPublicUrl /
+    # global.dnpm.hostname; only the host survives, a public-URL path is
+    # expressed by matches below)
     hostnames: []
     # -- Gateway parentRefs
     parentRefs: []

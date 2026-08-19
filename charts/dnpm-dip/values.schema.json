@@ -3535,7 +3535,7 @@
               "title": "filters"
             },
             "hostnames": {
-              "description": "Route hostnames ([] = derived from portal.publicUrl / global.dnpm.hostname;\nonly the host survives, a public-URL path is expressed by matches below)",
+              "description": "Route hostnames ([] = derived from global.dnpm.portalPublicUrl /\nglobal.dnpm.hostname; only the host survives, a public-URL path is\nexpressed by matches below)",
               "items": {
                 "required": []
               },
