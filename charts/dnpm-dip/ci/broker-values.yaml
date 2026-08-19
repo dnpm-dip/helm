@@ -14,6 +14,21 @@ site:
   name: KindBroker
 
 backend:
+  # brokerProxy is enabled below, so the chart's own default would point HGNC
+  # fetches at the in-cluster proxy, which in turn forwards to the real DNPM
+  # broker (dnpm.medizin.uni-tuebingen.de) that a GitHub runner cannot reach.
+  # That is exactly what caused the first kind-install failure: the backend
+  # blocked on the fetch (10s upstream timeout, repeatedly) inside the 600s
+  # install budget and never became Available. Point it at a loopback port
+  # nothing listens on instead: the connection is refused in milliseconds,
+  # so the backend hits its documented HGNC fallback (a pre-packaged gene
+  # set, see dnpm/deployment README "HGNC Gene Set Provision > Fallback")
+  # almost immediately instead of hanging. The broker proxy itself stays
+  # enabled and exercised below for its own sake (mTLS config, the
+  # /queueserver/ location, the polling module's intake); it is just no
+  # longer in the HGNC path.
+  hgnc:
+    genesetUrl: http://127.0.0.1:1/hgnc_complete_set.json
   persistence:
     enabled: false
     acknowledgeEphemeral: true

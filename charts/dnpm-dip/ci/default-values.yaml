@@ -11,6 +11,16 @@ backend:
   connector:
     broker:
       baseUrl: http://broker.invalid
+  # brokerProxy is disabled here, so the chart's own default would fall back
+  # to the real HUGO gene-set URL, a multi-MB download over the public
+  # internet that a GitHub runner may or may not reach quickly, and that
+  # would eat into the 600s install budget even on a good day. Point it at a
+  # loopback port nothing listens on instead: the connection is refused in
+  # milliseconds, so the backend hits its documented HGNC fallback (a
+  # pre-packaged gene set, see dnpm/deployment README "HGNC Gene Set
+  # Provision > Fallback") almost immediately instead of hanging.
+  hgnc:
+    genesetUrl: http://127.0.0.1:1/hgnc_complete_set.json
   persistence:
     enabled: false
     acknowledgeEphemeral: true
