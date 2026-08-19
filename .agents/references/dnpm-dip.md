@@ -89,24 +89,25 @@ exec npm run "$1" --workspace=packages/portal
 ```
 
 Force-exports `HOST`/`PORT` before `npm run`, confirming `DESIGN.md` §3.1's
-"container ports are fixed, not values" claim for the portal too (not yet
-built in this chart as of the current commit; when it is, `containerPort`
-must be a template literal `3000`, mirroring the backend's `9000` - no
-chart-set `PORT` env would have any effect).
+"container ports are fixed, not values" claim for the portal too:
+`templates/portal/deployment.yaml`'s `containerPort` is a template literal
+`3000`, mirroring the backend's `9000` - no chart-set `PORT` env would have
+any effect.
 
 compose env (`portal:` service block, verified):
 
-| compose env | Purpose | Chart counterpart (planned, portal/ not yet built) |
+| compose env | Purpose | Chart counterpart |
 |---|---|---|
-| `NUXT_API_URL=http://backend:9000/` | in-cluster, server-side SSR calls to the backend (no ingress hop) | in-cluster backend Service URL |
-| `NUXT_PUBLIC_API_URL=${BASE_URL}/api/` | browser-facing API URL | `dnpm.apiUrl` |
-| `NUXT_AUTHUP_URL=http://authup:3000/` | in-cluster, server-side SSR calls to Authup | `dnpm.authup.internalUrl` (`_authup.tpl`, already built) |
-| `NUXT_PUBLIC_AUTHUP_URL=${BASE_URL}/auth/` | browser-facing Authup URL | `dnpm.authup.publicUrl` (`_urls.tpl`, already built) |
+| `NUXT_API_URL=http://backend:9000/` | in-cluster, server-side SSR calls to the backend (no ingress hop) | in-cluster backend Service URL (`dnpm.portal.internalApiUrl`) |
+| `NUXT_PUBLIC_API_URL=${BASE_URL}/api/` | browser-facing API URL | `dnpm.apiUrl` (via `dnpm.portal.apiUrl`) |
+| `NUXT_AUTHUP_URL=http://authup:3000/` | in-cluster, server-side SSR calls to Authup | `dnpm.authup.internalUrl` (`_authup.tpl`) |
+| `NUXT_PUBLIC_AUTHUP_URL=${BASE_URL}/auth/` | browser-facing Authup URL | `dnpm.authup.publicUrl` (`_urls.tpl`) |
 
 This public/private URL pair split is the pattern `dnpm.apiUrl` /
-`dnpm.authup.internalUrl` vs. `dnpm.authup.publicUrl` already establishes -
-the portal's own `portal/configmap-env.yaml` (not built yet) should reuse
-those same helpers rather than re-deriving the URLs.
+`dnpm.authup.internalUrl` vs. `dnpm.authup.publicUrl` already establishes;
+`templates/portal/configmap-env.yaml` (via `dnpm.portal.configEnv` in
+`_portal-env.tpl`) reuses those same helpers rather than re-deriving the
+URLs.
 
 ## Authup - compose service `authup`
 
@@ -153,7 +154,9 @@ location / {
 
 This is the authoritative source `DESIGN.md` §3.7's routing table (`/`,
 `/api/`, `/auth/`, `/api/*/peer2peer`) transcribes; it is what this chart's
-per-route Ingress/HTTPRoute templates (not built yet) must reproduce. The
+per-route Ingress/HTTPRoute templates (`templates/backend/{ingress,
+ingress-peer2peer,ingress-etl,httproute}.yaml`, `templates/portal/{ingress,
+httproute}.yaml`) reproduce. The
 `/peer2peer` location's `if ($ssl_client_verify != "SUCCESS") { return 403 }`
 plus the `rewrite ... break` (rather than relying on trailing-slash
 `proxy_pass` stripping alone) is why the chart's own peer2peer mTLS route

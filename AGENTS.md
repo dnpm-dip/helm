@@ -30,17 +30,22 @@ make docs                    # regenerate charts/*/README.md (helm-docs, dockeri
 make schema                  # regenerate charts/*/values.schema.json (helm-schema, dockerized)
 make lint-values-coverage    # every .Values.* in templates must resolve in values.yaml
 
-helm template test charts/dnpm-dip --set site.id=UKT --set site.name=Tuebingen   # quick render
+helm template test charts/dnpm-dip --set site.id=UKT --set site.name=Tuebingen \
+  --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid   # quick render
 ```
 
 - **helm** >= 3.14 and **docker** (for the pinned generator images) required.
 - `site.id` and `site.name` are required on every render (`validations.yaml`
   fails fast otherwise) - they compose `LOCAL_SITE`, the value the DNPM
-  broker uses to identify this node.
+  broker uses to identify this node. `backend.connector.type` defaults to
+  `broker` and `brokerProxy.enabled` defaults to `true`, which needs a
+  client certificate; the quick-render command above sets
+  `brokerProxy.enabled=false` with an explicit broker `baseUrl` to skip that
+  requirement (see `.agents/testing.md`).
 - `charts/dnpm-dip/README.md` and `values.schema.json` are GENERATED. Never
-  edit them directly; edit `values.yaml` comments (or `README.md.gotmpl`,
-  once it exists) and run `make docs schema`. CI fails on drift
-  (`git status --porcelain` based, so untracked files count).
+  edit them directly; edit `values.yaml` comments (or `README.md.gotmpl`)
+  and run `make docs schema`. CI fails on drift (`git status --porcelain`
+  based, so untracked files count).
 
 ## Detailed Guides
 

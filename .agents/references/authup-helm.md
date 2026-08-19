@@ -111,20 +111,28 @@ resolved KEY (`auth.secretKeys.systemClientSecretKey` vs.
 explicitly set) at render time, in case an operator diverges one side
 without the other - see `architecture.md` rule 8.
 
-## Known gap as of the current commit (not yet fixed here)
+## Why the parent's `authup:` schema subtree must stay open at every level
 
-`helm template`/`helm lint` against the chart's OWN generated
-`values.schema.json` currently fails with `Additional property ... is not
-allowed` under `authup.server` and `authup.server.ingress` (e.g. `trustProxy`,
-`provisioning`, `customStartupProbe`, ingress `extraHosts`/`tls`/...): this
-chart's `values.yaml` only annotates the top-level `authup:` key with
-`# @schema additionalProperties: true` (see `architecture.md`'s "Values
-conventions"), and `dadav/helm-schema` does not propagate that flag
-recursively into nested objects it infers from this chart's own (partial)
-`authup:` defaults. Fixing it needs the annotation repeated on
-`authup.server` and `authup.server.ingress` in `values.yaml` (or another
-level in between) - a `values.yaml` change, out of scope for the agent-docs
-task that authored this file. Task 14 of the implementation plan
-(`.agents/plans/001-initial-chart.md`) is where the generated schema against
-the full `authup:` block was meant to be verified; this gap should be closed
-there.
+Helm merges the Authup subchart's own default `values.yaml` into
+`.Values.authup` before validating the merged result against THIS chart's
+generated `values.schema.json` (not just against Authup's own schema). A
+strict, closed schema node anywhere under `authup:` therefore rejects every
+key Authup itself defaults that this chart's own `values.yaml` does not
+happen to name explicitly (`authup.server.trustProxy`, `.provisioning`,
+`.customStartupProbe`, ingress `.extraHosts`/`.tls`/..., and so on for
+`authup.adminConsole` and `authup.auth` too). `# @schema
+additionalProperties: true` does NOT propagate recursively (`dadav/helm-schema`
+infers a fresh, closed object at each nesting level from this chart's own
+partial `authup:` defaults), so the annotation has to be repeated at every
+level this chart's `values.yaml` sets a default under `authup:`. This is a
+permanent property of how the schema generator infers nested objects from a
+subchart's merged defaults, not a one-time bug: any FUTURE nested object
+added under `authup:` in this chart's `values.yaml` (a new key under
+`authup.server`, or a new subchart dependency wired the same way) needs the
+same annotation added alongside it, followed by a `make schema` regeneration
+to confirm the specific `--set` it's meant to allow still parses. Commit
+`b61b0bb` applied it at every level this chart currently sets a default
+under (`authup.adminConsole`, `authup.auth`, `authup.server`,
+`authup.server.ingress`, `authup.server.ingress.annotations`); see
+`architecture.md`'s "Values conventions" for the same fact from the parent
+chart's side.
