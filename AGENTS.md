@@ -56,13 +56,15 @@ helm template test charts/dnpm-dip --set site.id=UKT --set site.name=Tuebingen \
 
 ## Plans
 
-1. `001-initial-chart` - build `charts/dnpm-dip` task by task (repo tooling
-   -> skeleton/helpers -> URL derivation -> shared auth Secret -> Authup
-   subchart wiring -> backend config files -> backend environment ->
-   **backend workload (done)** -> portal -> broker proxy -> polling module
-   -> ingress -> NOTES/ci matrix -> agent docs -> first push). The phased
-   plan file itself (`.agents/plans/001-initial-chart.md`) and the task
-   briefs/reports (`.superpowers/sdd/001-initial-chart/`) are both
+1. `001-initial-chart` - built `charts/dnpm-dip` task by task (repo tooling,
+   skeleton/helpers, URL derivation, the shared auth Secret, Authup subchart
+   wiring, backend config files, backend environment, the backend/portal/
+   broker-proxy/polling workloads, ingress, the NOTES/ci matrix, the agent
+   guides). Only the plan's last step, pushing this repo to its remote for
+   the first time, remains - that push is deliberately withheld until the
+   repo owner explicitly approves it, not because anything is unbuilt. The
+   phased plan file itself (`.agents/plans/001-initial-chart.md`) and the
+   task briefs/reports (`.superpowers/sdd/001-initial-chart/`) are both
    gitignored local working state, present in a working checkout but not
    part of the committed history - check the working tree, not `git show`,
    to find them.

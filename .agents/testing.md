@@ -69,19 +69,22 @@ helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set back
 helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
   --set backend.persistence.enabled=false                                       # ephemeral data without opt-in
 helm template t charts/dnpm-dip $BASE --set authup.enabled=false                 # no IdP (needs externalAuthup.url)
-helm template t charts/dnpm-dip $BASE --set authup.enabled=false --set externalAuthup.url=https://idp.example.org
+helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --set authup.enabled=false --set externalAuthup.url=https://idp.example.org   # positive control: must NOT fail
 helm template t charts/dnpm-dip $BASE --set auth.existingSecret=x --set authup.auth.existingSecret=y   # mismatched shared Secret name
 helm template t charts/dnpm-dip $BASE --set backend.connector.type=peer2peer     # empty peers list
 helm template t charts/dnpm-dip $BASE --set backend.config.LOCAL_SITE=HACKED     # backend.config collision with a first-class env
 ```
 
-Each line fails for the reason named in its own comment - none of them hit
-an unrelated guard or a schema error first (the scheme-less-URL and
-config-collision lines fail inside `portal/deployment.yaml` and
-`backend/deployment.yaml` respectively, not `validations.yaml` itself;
-every other line fails inside `validations.yaml`). Do
-not add a positive `--set authup.enabled=true` to any of them: it is
-redundant (omitting the key already means "enabled", see
+Every line fails for the reason named in its own comment, except the one
+marked "positive control", which must render cleanly (it proves the "no
+IdP" guard above it does not false-positive once `externalAuthup.url` is
+actually set) - none of them hit an unrelated guard or a schema error first
+(the scheme-less-URL and config-collision lines fail inside
+`portal/deployment.yaml` and `backend/deployment.yaml` respectively, not
+`validations.yaml` itself; every other failing line fails inside
+`validations.yaml`). Do not add a positive `--set authup.enabled=true` to
+any of them: it is redundant (omitting the key already means "enabled", see
 `architecture.md` rule 9) and, on an older `authup/helm` pin than the one
 this chart requires, would reintroduce the schema conflict rule 9
 describes.
@@ -99,7 +102,9 @@ passing `helm template` is not sufficient proof the composition is correct
 - always additionally check, against the real rendered Deployment:
 
 ```bash
-helm template test charts/dnpm-dip $BASE --show-only templates/backend/deployment.yaml \
+helm template test charts/dnpm-dip $BASE --set brokerProxy.enabled=false \
+  --set backend.connector.broker.baseUrl=http://broker.invalid \
+  --show-only templates/backend/deployment.yaml \
   | grep -n 'name: DNPM_AUTHUP_CLIENT_SECRET\|name: AUTHUP_URL\|\$(DNPM_AUTHUP_CLIENT_SECRET)'
 ```
 

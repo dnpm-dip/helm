@@ -14,8 +14,7 @@ its "why" - read DESIGN.md before changing any of these.
    `/opt/projects/dnpm/portal/entrypoint.sh`); the api-gateway image
    defaults `HTTP_PORT=9000` and its own healthcheck targets that same
    port. The chart surfaces Service ports only; `containerPort` is a
-   template literal (`9000` for the backend, `3000` for the portal once
-   built).
+   template literal (`9000` for the backend, `3000` for the portal).
 2. **The backend is a single replica against a ReadWriteOnce volume, by
    design, not by omission.** `/dnpm_data` holds the node's records, logs
    and the HGNC gene set. `backend.replicaCount` exists and defaults to 1,
@@ -113,12 +112,32 @@ its "why" - read DESIGN.md before changing any of these.
    deliberately never declares an `enabled:` default - see
    `.agents/references/authup-helm.md` for the full mechanism and why an
    explicit `--set authup.enabled=true` still fails.
-10. **URL values must carry a scheme, asserted twice.** `validations.yaml`
-    force-evaluates `dnpm.apiUrl` / `dnpm.portalUrl` /
-    `dnpm.authup.publicUrl` on every render (via `dnpm.assertUrlScheme` in
-    `_urls.tpl`) so a scheme-less `backend.publicUrl`, `portal.publicUrl` or
-    `externalAuthup.url` fails immediately, not only once some other
-    template first happens to consume the derived URL.
+10. **URL values must carry a scheme, and the guarantee now rests on
+    unconditional call sites, not a dedicated guard.** `dnpm.assertUrlScheme`
+    (`_urls.tpl`) runs whenever `dnpm.apiUrl` / `dnpm.portalUrl` /
+    `dnpm.authup.publicUrl` is evaluated, so a scheme-less `backend.publicUrl`,
+    `portal.publicUrl` or `externalAuthup.url` fails the render wherever one
+    of those is evaluated. `validations.yaml` used to force all three eagerly
+    on every render; that block was deleted (commit `97dc06b`) after
+    verifying empirically that it was fully redundant: `NOTES.txt`
+    unconditionally evaluates all three at the top of the file, before any of
+    its own `{{- if }}` guards, and Helm always evaluates `NOTES.txt` as part
+    of a full chart render even when its output is not shown (`helm template
+    --show-only <unrelated file>` still evaluates it); `backend/configmap-env.yaml`
+    evaluates `dnpm.apiUrl` unconditionally via `HATEOAS_HOST` (the backend is
+    never optional); and `portal/configmap-env.yaml` plus
+    `portal/deployment.yaml`'s `checksum/env` annotation both evaluate
+    `dnpm.apiUrl` and `dnpm.authup.publicUrl` whenever `portal.enabled` (the
+    default). **This is fragile, not load-bearing: if a future change makes
+    any of these call sites conditional, or removes `NOTES.txt`'s
+    unconditional top-of-file evaluation, the scheme assertion silently stops
+    firing for whatever URL that call site was the last one still checking
+    (`dnpm.portalUrl` in particular has no other unconditional call site once
+    `NOTES.txt`'s is gone - `portal/httproute.yaml` only evaluates it when
+    `portal.route.enabled`), and a malformed URL reaches a running pod
+    instead of failing the render. Anyone removing or conditionalizing one of
+    these call sites must add back an explicit, unconditional assertion in
+    the same change.**
 11. **Selectors are immutable and minimal.** `dnpm.matchLabels` emits only
     name + instance (+ component). `commonLabels` / `podLabels` must never
     leak into a selector. `app.kubernetes.io/component` (`backend`,
