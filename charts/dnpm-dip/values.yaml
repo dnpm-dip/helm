@@ -1,0 +1,57 @@
+## @section Global
+
+# @schema
+# additionalProperties: true
+# @schema
+# -- Global values shared with subcharts
+global:
+  # -- Global image registry override
+  imageRegistry: ""
+  # -- Global image pull secrets
+  imagePullSecrets: []
+  # -- Global storage class for persistent volumes
+  storageClass: ""
+
+## @section Common
+
+# -- Override the chart name
+nameOverride: ""
+# -- Override the fully qualified release name
+fullnameOverride: ""
+# -- Override the release namespace
+namespaceOverride: ""
+# @schema
+# additionalProperties: true
+# @schema
+# -- Labels added to every rendered object
+commonLabels: {}
+# @schema
+# additionalProperties: true
+# @schema
+# -- Annotations added to every rendered object
+commonAnnotations: {}
+# -- Extra objects to deploy alongside the release (tpl-rendered)
+extraDeploy: []
+
+## @section Site
+
+site:
+  # -- Site identifier as registered with the DNPM broker, e.g. "UKT"
+  id: ""
+  # -- Human readable site name, e.g. "Tuebingen"
+  name: ""
+
+## @section Service account
+
+serviceAccount:
+  # -- Create a ServiceAccount for the workloads
+  create: true
+  # -- ServiceAccount name ("" = generated from the release name)
+  name: ""
+  # @schema
+  # additionalProperties: true
+  # @schema
+  # -- ServiceAccount annotations
+  annotations: {}
+  # -- Mount the API token into the pods
+  automountServiceAccountToken: false
