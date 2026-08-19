@@ -235,8 +235,8 @@ Storage class honoring the global default.
 */}}
 {{- define "dnpm.storageClass" -}}
 {{- $class := .persistence.storageClass -}}
-{{- if and .global .global.storageClass -}}
-{{- $class = .global.storageClass -}}
+{{- if and .global .global.defaultStorageClass -}}
+{{- $class = .global.defaultStorageClass -}}
 {{- end -}}
 {{- if $class }}
 storageClassName: {{ $class | quote }}

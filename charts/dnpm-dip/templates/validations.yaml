@@ -31,17 +31,37 @@ heading rather than interleaving.
 {{/* -- Shared auth Secret name -- */}}
 
 {{/* The subchart cannot call this chart's helpers with this chart's values, so
-     the shared Secret name is written twice (global.dnpm.auth.secretName and
-     authup.auth.existingSecret). Both render here, in one context, so a
-     mismatch fails at render instead of at login. Wrapped in `.Values.authup`
-     because that value block does not exist until Task 5 wires the Authup
-     subchart; inert until then. */}}
-{{- if .Values.authup -}}
-{{- if .Values.authup.enabled -}}
-{{- $ours := include "dnpm.tplvalues.render" (dict "value" .Values.global.dnpm.auth.secretName "context" .) -}}
+     the shared Secret name is written twice (this chart's own resolved
+     dnpm.auth.secretName and authup.auth.existingSecret). Both render here,
+     in one context, so a mismatch fails at render instead of at login. $ours
+     MUST go through the dnpm.auth.secretName helper (_secrets.tpl), not a
+     direct read of the dnpm.auth.secretName VALUE: the helper additionally
+     honors auth.existingSecret, so an operator who points this chart at an
+     existing Secret via auth.existingSecret (without also updating
+     authup.auth.existingSecret to match) is still caught here instead of
+     silently comparing against the unused default. Enablement is read
+     through the dnpm.authup.enabled helper (see _authup.tpl) rather than a
+     direct dotted reference to authup's "enabled" child: that key is
+     deliberately never defaulted in values.yaml (an Authup 0.2.0 schema
+     constraint), so a literal dotted reference here would both be a
+     values-coverage false positive and evaluate wrong when the key is
+     absent (the default, meaning "enabled"). */}}
+{{- if include "dnpm.authup.enabled" . -}}
+{{- $ours := include "dnpm.auth.secretName" . -}}
 {{- $theirs := include "dnpm.tplvalues.render" (dict "value" (.Values.authup.auth.existingSecret | default "") "context" .) -}}
 {{- if ne $ours $theirs -}}
-{{- fail (printf "dnpm-dip: global.dnpm.auth.secretName (%s) and authup.auth.existingSecret (%s) must name the same Secret" $ours $theirs) -}}
+{{- fail (printf "dnpm-dip: dnpm.auth.secretName (%s) and authup.auth.existingSecret (%s) must name the same Secret" $ours $theirs) -}}
 {{- end -}}
 {{- end -}}
+
+{{/* -- Authup topology -- */}}
+
+{{- if and (include "dnpm.authup.enabled" .) .Values.externalAuthup.url -}}
+{{- fail "dnpm-dip: set either authup.enabled=true or externalAuthup.url, not both" -}}
+{{- end -}}
+{{- if and (not (include "dnpm.authup.enabled" .)) (not .Values.externalAuthup.url) -}}
+{{- fail "dnpm-dip: authup.enabled=false requires externalAuthup.url (the portal and the backend both need an IdP)" -}}
+{{- end -}}
+{{- if and (include "dnpm.authup.enabled" .) (not .Values.authup.auth.systemClientEnabled) -}}
+{{- fail "dnpm-dip: authup.auth.systemClientEnabled must stay true; the backend authenticates as the system client" -}}
 {{- end -}}

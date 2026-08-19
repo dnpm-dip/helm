@@ -2,14 +2,14 @@
 Public scheme for every browser-facing URL.
 */}}
 {{- define "dnpm.publicScheme" -}}
-{{- ternary "https" "http" .Values.global.dnpm.tls -}}
+{{- ternary "https" "http" .Values.dnpm.tls -}}
 {{- end -}}
 
 {{/*
 Public base URL: scheme + hostname, no trailing slash. "" when no hostname is set.
 */}}
 {{- define "dnpm.publicBaseUrl" -}}
-{{- $host := include "dnpm.tplvalues.render" (dict "value" .Values.global.dnpm.hostname "context" .) -}}
+{{- $host := include "dnpm.tplvalues.render" (dict "value" .Values.dnpm.hostname "context" .) -}}
 {{- if $host -}}
 {{- printf "%s://%s" (include "dnpm.publicScheme" .) $host -}}
 {{- end -}}

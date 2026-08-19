@@ -9,22 +9,35 @@ global:
   imageRegistry: ""
   # -- Global image pull secrets
   imagePullSecrets: []
-  # -- Global storage class for persistent volumes
-  storageClass: ""
-  # -- Cross-chart DNPM:DIP settings. These live under global because Helm
-  # shares only global values with subcharts, and the Authup subchart derives
-  # its public URL and ingress host from them.
-  dnpm:
-    # -- Public hostname of the node, shared by every route ("" = no ingress)
-    hostname: ""
-    # -- Serve the public hostname over https
-    tls: false
-    auth:
-      # -- Name of the Secret holding the Authup admin password and system
-      # client secret. Rendered as a template on both sides: this chart creates
-      # it, the Authup subchart reads it through authup.auth.existingSecret.
-      # Overriding it here means overriding authup.auth.existingSecret too.
-      secretName: '{{ .Release.Name }}-dnpm-auth'
+  # -- Global default storage class for persistent volumes. Named to match
+  # the Authup subchart's own global.defaultStorageClass so setting it here
+  # also applies to Authup's built-in PostgreSQL/MySQL/Valkey PVCs.
+  defaultStorageClass: ""
+
+## @section Node
+
+# -- Cross-chart DNPM:DIP settings, read by this chart's own URL derivation
+# (backend/portal) and by the Authup wiring below. Deliberately NOT under
+# `global`: the Authup subchart (authup/helm 0.2.0) ships a values.schema.json
+# with `additionalProperties: false` on `global`, allowing only imageRegistry,
+# imagePullSecrets and defaultStorageClass. Any other key placed under
+# `global` (this block included) makes `helm template`/`install` fail the
+# moment authup.enabled=true, since Helm shares the whole `global` map with
+# every subchart regardless of whether that subchart's own templates read it.
+# A consequence: authup.server.publicUrl/trustedOrigins/ingress.hostname below
+# cannot auto-derive from dnpm.hostname the way earlier design notes assumed;
+# set them explicitly if Authup needs to be routed under the shared hostname.
+dnpm:
+  # -- Public hostname of the node, shared by every route ("" = no ingress)
+  hostname: ""
+  # -- Serve the public hostname over https
+  tls: false
+  auth:
+    # -- Name of the Secret holding the Authup admin password and system
+    # client secret. Rendered as a template on both sides: this chart creates
+    # it, the Authup subchart reads it through authup.auth.existingSecret.
+    # Overriding it here means overriding authup.auth.existingSecret too.
+    secretName: '{{ .Release.Name }}-dnpm-auth'
 
 ## @section Common
 
@@ -59,23 +72,84 @@ site:
 
 backend:
   # -- Browser-facing base URL of the backend API. Empty derives it from
-  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/api).
+  # dnpm.hostname and dnpm.tls (<publicBaseUrl>/api).
   publicUrl: ""
 
 ## @section Portal
 
 portal:
   # -- Browser-facing base URL of the portal. Empty derives it from
-  # global.dnpm.hostname and global.dnpm.tls (<publicBaseUrl>/).
+  # dnpm.hostname and dnpm.tls (<publicBaseUrl>/).
   publicUrl: ""
+
+## @section Authup (subchart)
+
+# @schema
+# additionalProperties: true
+# @schema
+# -- Values passed to the Authup subchart (https://github.com/authup/helm).
+# The values below are the wiring this chart needs; everything the Authup chart
+# offers can be set here as well.
+#
+# NOTE on `enabled`: deliberately NOT declared with a default value here.
+# Authup/helm 0.2.0's own values.schema.json is `additionalProperties: false`
+# at chart ROOT too, so an `enabled: true` key merged into the subchart's own
+# values (exactly what Chart.yaml's `condition: authup.enabled` needs present
+# to gate rendering) fails Authup's schema validation the moment the subchart
+# actually renders. Helm treats an unresolved condition path as "included" by
+# default, so omitting the key here still deploys Authup by default; set
+# `--set authup.enabled=false` to disable it (this chart's own templates read
+# the value through the dnpm.authup.enabled helper in _authup.tpl, which
+# never spells out a direct dotted reference to this key, so it does not
+# create a values-coverage false positive for a key this chart intentionally
+# never defaults). Explicitly setting `authup.enabled=true` re-triggers the
+# same upstream schema conflict; leave it unset to get the (equivalent)
+# default.
+authup:
+  # -- The DNPM portal is the console, so the Authup admin console stays off
+  adminConsole:
+    enabled: false
+  auth:
+    # -- Must name the same Secret as dnpm.auth.secretName
+    existingSecret: '{{ .Release.Name }}-dnpm-auth'
+    # -- The backend authenticates as the built-in system client
+    systemClientEnabled: true
+  server:
+    # -- Cannot auto-derive from dnpm.hostname (see the `authup:` note above):
+    # Authup's own global schema rejects the extra key needed to share it.
+    # Set explicitly (e.g. "https://dnpm.example.org/auth/") to route Authup
+    # under the shared hostname; "" falls back to Authup's own
+    # ingress-derived default.
+    publicUrl: ""
+    # -- See server.publicUrl above: cannot auto-derive from dnpm.hostname.
+    # Set explicitly to the portal's origin (e.g. "https://dnpm.example.org")
+    # or every login dead-ends.
+    trustedOrigins: []
+    ingress:
+      # -- Route /auth on the shared hostname to Authup
+      enabled: false
+      # -- See server.publicUrl above: set explicitly, cannot derive from dnpm.hostname
+      hostname: ""
+      path: /auth(/|$)(.*)
+      pathType: ImplementationSpecific
+      annotations:
+        nginx.ingress.kubernetes.io/rewrite-target: /$2
+        nginx.ingress.kubernetes.io/proxy-buffer-size: 256k
 
 ## @section External Authup
 
 externalAuthup:
-  # -- Browser-facing base URL of an externally managed Authup instance.
-  # Empty derives it from global.dnpm.hostname and global.dnpm.tls
-  # (<publicBaseUrl>/auth/).
+  # -- Browser-facing Authup URL when authup.enabled=false (tpl-rendered)
   url: ""
+  # -- In-cluster Authup URL for the backend and the portal's SSR side
+  # ("" = derived from the subchart's Service)
+  internalUrl: ""
+  # -- OAuth2 client the backend authenticates as
+  clientId: system
+  # -- Existing Secret holding the client secret ("" = the shared auth Secret)
+  existingSecret: ""
+  # -- Key inside that Secret
+  existingSecretKey: system-client-secret
 
 ## @section Authentication
 

@@ -18,6 +18,11 @@ keywords:
 maintainers:
   - name: tada5hi
     url: https://github.com/tada5hi
+dependencies:
+  - name: authup
+    version: 0.2.0
+    repository: oci://ghcr.io/authup/helm
+    condition: authup.enabled
 annotations:
   artifacthub.io/license: MIT
   artifacthub.io/changes: |
