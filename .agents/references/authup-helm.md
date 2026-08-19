@@ -4,7 +4,10 @@ Repo: https://github.com/authup/helm. Local checkout: `/opt/projects/authup/helm
 - READ-ONLY sibling: this chart's skeleton, helper shapes and the Authup
 subchart wiring are ported from it, but it is never edited from here. Also a
 live subchart DEPENDENCY of this chart (`Chart.yaml`'s `dependencies:`),
-pinned `oci://ghcr.io/authup/helm` version `0.2.2` (`condition: authup.enabled`).
+pinned `oci://ghcr.io/authup/helm` version `0.2.2`, UNCONDITIONALLY (no
+`condition:` at all: Authup is required, not optional, matching
+`PrivateAIM/helm`'s `flame-hub`, whose own `authup` dependency carries no
+`condition:` either).
 This chart's own `.agents/*.md` docs are themselves modeled on `authup/helm`'s
 (see that repo's `AGENTS.md` / `.agents/*.md`), since `DESIGN.md`'s own goal
 #6 is "solo-maintainable repo, identical to `authup/helm`."
@@ -16,45 +19,46 @@ its `values.schema.json`: the `global` node has `"additionalProperties": true`
 in 0.2.2. `authup/helm`'s own `AGENTS.md`/architecture notes (and this
 chart's `DESIGN.md` §3.5) record that 0.2.0 and 0.2.1 shipped `global` as
 `additionalProperties: false`, which rejects the extra `global.dnpm` key
-outright and aborts the render the instant `authup.enabled` is true. Without
-`global.dnpm.*`, this chart has no channel at all to hand its hostname down
-into the subchart's own `publicUrl`/`trustedOrigins`/`ingress.hostname`
-(Helm only shares `global` values with a subchart's own render context -
-nothing else crosses the boundary). Re-verify this schema fact if the pinned
-version is ever bumped past 0.2.2.
+outright and aborts the render on every install, since Authup is an
+unconditional dependency and always renders. Without `global.dnpm.*`, this
+chart has no channel at all to hand its hostname down into the subchart's
+own `publicUrl`/`trustedOrigins`/`ingress.hostname` (Helm only shares
+`global` values with a subchart's own render context - nothing else crosses
+the boundary). Re-verify this schema fact if the pinned version is ever
+bumped past 0.2.2.
 
-## The still-open root-schema constraint
+## The permanent root-schema constraint: no `enabled` key, ever
 
 Also confirmed by reading the extracted 0.2.2 `values.schema.json` directly:
 the chart's ROOT node is `"additionalProperties": false` and its
 `properties` object has NO `enabled` key at all (unlike `global`, this was
-NOT reopened in 0.2.2). `Chart.yaml`'s `condition: authup.enabled` needs an
-`authup.enabled` key to exist in the merged values for the condition to be
-evaluable, but merging one in would validate it against Authup's OWN root
-schema (which subchart values are validated against once the subchart
-actually renders) and fail immediately with "Additional property enabled is
-not allowed".
+NOT reopened in 0.2.2). Before this chart made the dependency unconditional,
+`Chart.yaml`'s `condition: authup.enabled` needed an `authup.enabled` key to
+exist in the merged values for the condition to be evaluable, but merging
+one in would validate it against Authup's OWN root schema (which subchart
+values are validated against once the subchart actually renders) and fail
+immediately with "Additional property enabled is not allowed". This chart's
+former workaround: `values.yaml`'s `authup:` block deliberately never
+declared an `enabled:` key at all, and read it back out (for the
+conditional-era `_authup.tpl`'s and `validations.yaml`'s own "is Authup
+enabled" checks) through a `dnpm.authup.enabled` helper using
+`index .Values.authup "enabled"` rather than a literal dotted reference, to
+avoid a values-coverage false positive for a key `values.yaml` intentionally
+never defaulted.
 
-This chart's workaround: `values.yaml`'s `authup:` block deliberately never
-declares an `enabled:` key at all (see the long comment on that block).
-Helm treats an unresolved condition path as "included" by default, so an
-absent key still means "Authup is deployed" - the same effective default as
-declaring `enabled: true`, without ever handing that key to the subchart's
-schema. Reading it back out (for `_authup.tpl`'s and `validations.yaml`'s own
-"is Authup enabled" checks) goes through `dnpm.authup.enabled` in
-`_authup.tpl`, which uses `index .Values.authup "enabled"` rather than a
-literal `.Values.authup.enabled` dotted reference - both to avoid ever
-merging the key in from this chart's own template evaluation, and because
-`scripts/check-values-coverage.py` only matches a literal dotted chain, so
-the `index` form does not produce a values-coverage false positive for a key
-this chart intentionally never defaults.
-
-Practical consequence for anyone touching this wiring: an explicit
-`--set authup.enabled=true` on the command line re-triggers the exact same
-upstream schema conflict (Helm merges CLI `--set` values the same way),
-because it forces the key to exist. Only `--set authup.enabled=false` is
-safe to pass explicitly; leaving it unset is the only way to get the
-(equivalent) enabled default.
+That whole workaround (the helper, the "never declare enabled" comment, the
+condition itself) is now REMOVED: `Chart.yaml` carries no `condition:` any
+more, so there is nothing left to consume an `authup.enabled` key even if
+one existed. The underlying schema fact does not go away, though, and still
+constrains any FUTURE attempt to reintroduce a toggle: Authup's root schema
+still forbids an `enabled` property, so an explicit
+`--set authup.enabled=<anything>` (true or false) still fails - now with no
+`condition:` to strip the key first, it simply merges into the values passed
+to the subchart and Authup's own schema validation rejects it the moment the
+subchart renders, which is unconditionally. A future toggle would need to
+either live under a chart-owned key this chart's OWN schema can validate
+(never passed into `authup:` at all), or wait for a future Authup release
+that reopens its root schema.
 
 ## What was ported into this chart, and what changed
 
@@ -92,11 +96,13 @@ changes:
   `authup.server.fullname`, which is `authup.fullname` + `-server`, and
   `authup.fullname` resolves to `<release>-authup` when the chart name
   `authup` is not already contained in the release name - the common case).
-  `dnpm.authup.internalUrl` in `_authup.tpl` hardcodes this pattern; anyone
-  who overrides the subchart's naming (`authup.fullnameOverride`) must set
-  `externalAuthup.internalUrl` instead, since a parent chart cannot query a
-  subchart's rendered resource names. Re-verify this if the pinned Authup
-  version bumps.
+  `dnpm.authup.internalUrl` in `_authup.tpl` hardcodes this pattern with no
+  override: a parent chart cannot query a subchart's rendered resource
+  names, so `validations.yaml`'s Authup Service-name derivation guard fails
+  the render instead for the cases that would break it (a release name too
+  long, one already containing "authup", or
+  `authup.fullnameOverride`/`nameOverride`). Re-verify this if the pinned
+  Authup version bumps.
 
 ## authup/helm secret-key defaults this chart's `auth.secretKeys` must match
 

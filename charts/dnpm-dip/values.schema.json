@@ -80,7 +80,7 @@
     },
     "authup": {
       "additionalProperties": true,
-      "description": "Values passed to the Authup subchart (https://github.com/authup/helm).\nThe values below are the wiring this chart needs; everything the Authup chart\noffers can be set here as well.\n\nNOTE on `enabled`: deliberately NOT declared with a default value here.\nAuthup/helm's own values.schema.json is `additionalProperties: false` at\nchart ROOT (global is open again as of 0.2.2, but root is not), so an\n`enabled: true` key merged into the subchart's own values (exactly what\nChart.yaml's `condition: authup.enabled` needs present to gate rendering)\nfails Authup's schema validation the moment the subchart actually renders.\nHelm treats an unresolved condition path as \"included\" by default, so\nomitting the key here still deploys Authup by default; set\n`--set authup.enabled=false` to disable it (this chart's own templates read\nthe value through the dnpm.authup.enabled helper in _authup.tpl, which\nnever spells out a direct dotted reference to this key, so it does not\ncreate a values-coverage false positive for a key this chart intentionally\nnever defaults). Explicitly setting `authup.enabled=true` re-triggers the\nsame upstream schema conflict; leave it unset to get the (equivalent)\ndefault.",
+      "description": "Values passed to the Authup subchart (https://github.com/authup/helm),\nan unconditional dependency of this chart (see Chart.yaml): the portal and\nthe backend both authenticate against it, and there is no supported way to\nrun this chart without it. The values below are the wiring this chart\nneeds; everything the Authup chart offers can be set here as well.\n\nThere is deliberately no `enabled` key here, and setting one explicitly\n(`--set authup.enabled=...`, either value) fails the render: Authup/helm's\nown values.schema.json is `additionalProperties: false` at chart ROOT\n(global is open again as of 0.2.2, but root is not) and declares no\n`enabled` property, so merging one in fails Authup's own schema validation\nthe moment the subchart renders, which is unconditional. See\n`.agents/references/authup-helm.md` for the full mechanism; that\nconstraint still applies to any future attempt to reintroduce a toggle.",
       "properties": {
         "adminConsole": {
           "additionalProperties": true,
@@ -1666,7 +1666,7 @@
           "properties": {
             "enabled": {
               "default": true,
-              "description": "Block the backend container behind an init container that polls\nAuthup before it starts. The api-gateway's StandaloneAuthupClient calls\nAuthup eagerly during Guice provisioning (permission/role model setup)\nand crashes the whole process on an unexpected response instead of\nretrying, so a fresh install (which starts the backend and Authup at\nthe same time, every time) races Authup's own boot and can crash-loop\nlong enough for Kubernetes' exponential backoff to eat most of the\ninstall budget even though Authup recovers quickly. The wait container\nreuses the backend's own image (it already ships curl: its own\nDockerfile HEALTHCHECK runs curl against itself) so this adds no image\nand no new value to pull or configure. Left enabled by default even\nwhen authup.enabled=false: an externally managed IdP is normally\nalready up, so the wait passes on its first attempt, but keeping it on\nalso catches a wrong externalAuthup.internalUrl at install time instead\nof letting the backend crash-loop against it.",
+              "description": "Block the backend container behind an init container that polls\nAuthup before it starts. The api-gateway's StandaloneAuthupClient calls\nAuthup eagerly during Guice provisioning (permission/role model setup)\nand crashes the whole process on an unexpected response instead of\nretrying, so a fresh install (which starts the backend and Authup at\nthe same time, every time) races Authup's own boot and can crash-loop\nlong enough for Kubernetes' exponential backoff to eat most of the\ninstall budget even though Authup recovers quickly. The wait container\nreuses the backend's own image (it already ships curl: its own\nDockerfile HEALTHCHECK runs curl against itself) so this adds no image\nand no new value to pull or configure. Authup is always this release's\nown subchart, deployed alongside the backend on every install, so this\nrace is always in play; there is no externally managed IdP case where\nit would be safe to turn off.",
               "required": [],
               "title": "enabled",
               "type": "boolean"
@@ -2245,56 +2245,6 @@
       "required": [],
       "title": "commonLabels"
     },
-    "externalAuthup": {
-      "additionalProperties": false,
-      "description": "#",
-      "properties": {
-        "clientId": {
-          "default": "system",
-          "description": "OAuth2 client the backend authenticates as",
-          "required": [],
-          "title": "clientId",
-          "type": "string"
-        },
-        "existingSecret": {
-          "default": "",
-          "description": "Existing Secret holding the client secret (\"\" = the shared auth Secret)",
-          "required": [],
-          "title": "existingSecret",
-          "type": "string"
-        },
-        "existingSecretKey": {
-          "default": "system-client-secret",
-          "description": "Key inside that Secret",
-          "required": [],
-          "title": "existingSecretKey",
-          "type": "string"
-        },
-        "internalUrl": {
-          "default": "",
-          "description": "In-cluster Authup URL for the backend and the portal's SSR side. \"\" =\nderived from the subchart's own Service when authup.enabled=true, or\nfrom externalAuthup.url (falling back to the derived public URL) when\nauthup.enabled=false and no in-cluster address is reachable otherwise.",
-          "required": [],
-          "title": "internalUrl",
-          "type": "string"
-        },
-        "url": {
-          "default": "",
-          "description": "Browser-facing Authup URL when authup.enabled=false (tpl-rendered)",
-          "required": [],
-          "title": "url",
-          "type": "string"
-        }
-      },
-      "required": [
-        "url",
-        "internalUrl",
-        "clientId",
-        "existingSecret",
-        "existingSecretKey"
-      ],
-      "title": "externalAuthup",
-      "type": "object"
-    },
     "extraDeploy": {
       "description": "Extra objects to deploy alongside the release (tpl-rendered)",
       "items": {
@@ -2324,7 +2274,7 @@
         },
         "dnpm": {
           "additionalProperties": false,
-          "description": "Cross-chart DNPM:DIP settings, read by this chart's own URL derivation\n(backend/portal) and by the Authup wiring below. Must live under global:\nHelm only shares global values with subcharts, and the Authup subchart's\nserver.publicUrl/trustedOrigins/ingress.hostname below are tpl-rendered\nin ITS OWN context, so they can only see this data if it arrives via\nglobal. Requires authup/helm \u003e= 0.2.2: 0.2.0 and 0.2.1 shipped a closed\n(additionalProperties: false) global schema node that rejected this key\noutright, aborting the render the moment authup.enabled=true.",
+          "description": "Cross-chart DNPM:DIP settings, read by this chart's own URL derivation\n(backend/portal) and by the Authup wiring below. Must live under global:\nHelm only shares global values with subcharts, and the Authup subchart's\nserver.publicUrl/trustedOrigins/ingress.hostname below are tpl-rendered\nin ITS OWN context, so they can only see this data if it arrives via\nglobal. Requires authup/helm \u003e= 0.2.2: 0.2.0 and 0.2.1 shipped a closed\n(additionalProperties: false) global schema node that rejected this key\noutright, aborting the render on every install (Authup is an\nunconditional subchart dependency, so it always renders).",
           "properties": {
             "auth": {
               "additionalProperties": false,
@@ -3907,7 +3857,6 @@
     "portal",
     "brokerProxy",
     "polling",
-    "externalAuthup",
     "auth",
     "serviceAccount"
   ],

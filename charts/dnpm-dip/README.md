@@ -15,8 +15,9 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 - **HttpPollingModule** (optional, `polling.enabled`) - polls the broker
   proxy's queue for sites that cannot receive inbound federated-query
   callbacks directly.
-- optionally, [**Authup**](https://authup.org) as a subchart dependency for
-  the IdP the backend and the portal both authenticate against.
+- [**Authup**](https://authup.org) as a required subchart dependency for the
+  IdP the backend and the portal both authenticate against. The portal
+  cannot function without it, and there is no external-IdP alternative.
 
 > This chart is pre-1.0: breaking changes land on the middle version digit and
 > are documented in [BREAKING.md](./BREAKING.md). Pin your chart version.
@@ -98,8 +99,7 @@ every other URL from it:
 
 - the backend's public API URL (`HATEOAS_HOST`), served under `<hostname>/api`
 - the portal's public URL, served under `<hostname>/`
-- Authup's public URL, served under `<hostname>/auth/` - both when this chart
-  deploys Authup itself and when it points at an external one
+- Authup's public URL, served under `<hostname>/auth/`
 - the portal's browser-facing API and Authup URLs, and the Authup origin
   appended to Authup's trusted origins so the portal's login round-trip works
   out of the box
@@ -114,11 +114,13 @@ and never tpl-renders it, so set it explicitly - the render fails if it
 disagrees with this chart's routes.
 
 Each derived URL has its own override for a site that does not put every
-component behind one path on one hostname: `backend.publicUrl`,
-`portal.publicUrl` / `portal.apiUrl` / `portal.authupUrl`, and
-`externalAuthup.url`. Every URL value, derived or explicit, is asserted to
-carry a `http://` or `https://` scheme at render time, not only once some
-other template first consumes it.
+component behind one path on one hostname: `backend.publicUrl` and
+`portal.publicUrl` / `portal.apiUrl` / `portal.authupUrl`. Every URL value,
+derived or explicit, is asserted to carry a `http://` or `https://` scheme
+at render time, not only once some other template first consumes it.
+Authup's own public URL has no override: it always derives from
+`global.dnpm.*`, matching what this chart pre-wires into the subchart's own
+`authup.server.publicUrl`.
 
 Changing `backend.publicUrl` (or `global.dnpm.hostname`) later changes
 `HATEOAS_HOST`: the broker and every peer must be told about the new address,
@@ -169,12 +171,15 @@ certificate through `extraTls` if you keep them on one host.
 
 ## The Authup dependency
 
-The Authup subchart dependency requires **authup/helm >= 0.2.2**. Cross-chart
-wiring travels only through `global.dnpm.*` (Helm shares `global` values with
-a subchart's own render context, and nothing else crosses that boundary);
-authup/helm 0.2.0 and 0.2.1 shipped a closed (`additionalProperties: false`)
-`global` values schema that rejected the extra `dnpm` key outright, aborting
-the render the moment `authup.enabled=true`. 0.2.2 reopened `global`.
+Authup is a required subchart dependency: there is no `authup.enabled` value
+and no external-IdP alternative, since the portal and the backend cannot
+function without an identity provider. The dependency requires
+**authup/helm >= 0.2.2**. Cross-chart wiring travels only through
+`global.dnpm.*` (Helm shares `global` values with a subchart's own render
+context, and nothing else crosses that boundary); authup/helm 0.2.0 and
+0.2.1 shipped a closed (`additionalProperties: false`) `global` values
+schema that rejected the extra `dnpm` key outright, aborting the render on
+every install. 0.2.2 reopened `global`.
 
 ## GitOps / ArgoCD
 
@@ -217,7 +222,7 @@ NOTES warning whenever generated credentials are in play.
 | auth.secretKeys.applicationSecretKey | string | `"application-secret"` | Key holding the Play HTTP secret key |
 | auth.secretKeys.systemClientSecretKey | string | `"system-client-secret"` | Key holding the Authup system client secret |
 | auth.systemClientSecret | string | `""` | Authup system client secret, used by the backend ("" = generated once) |
-| authup | object | `{"adminConsole":{"enabled":false},"auth":{"existingSecret":"{{ .Release.Name }}-dnpm-auth","secretKeys":{},"systemClientEnabled":true},"server":{"ingress":{"annotations":{"nginx.ingress.kubernetes.io/proxy-buffer-size":"256k","nginx.ingress.kubernetes.io/rewrite-target":"/$2"},"enabled":false,"hostname":"{{ .Values.global.dnpm.hostname }}","path":"/auth(/|$)(.*)","pathType":"ImplementationSpecific","tls":false},"publicUrl":"{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}","trustedOrigins":["{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}"]}}` | Values passed to the Authup subchart (https://github.com/authup/helm). The values below are the wiring this chart needs; everything the Authup chart offers can be set here as well.  NOTE on `enabled`: deliberately NOT declared with a default value here. Authup/helm's own values.schema.json is `additionalProperties: false` at chart ROOT (global is open again as of 0.2.2, but root is not), so an `enabled: true` key merged into the subchart's own values (exactly what Chart.yaml's `condition: authup.enabled` needs present to gate rendering) fails Authup's schema validation the moment the subchart actually renders. Helm treats an unresolved condition path as "included" by default, so omitting the key here still deploys Authup by default; set `--set authup.enabled=false` to disable it (this chart's own templates read the value through the dnpm.authup.enabled helper in _authup.tpl, which never spells out a direct dotted reference to this key, so it does not create a values-coverage false positive for a key this chart intentionally never defaults). Explicitly setting `authup.enabled=true` re-triggers the same upstream schema conflict; leave it unset to get the (equivalent) default. |
+| authup | object | `{"adminConsole":{"enabled":false},"auth":{"existingSecret":"{{ .Release.Name }}-dnpm-auth","secretKeys":{},"systemClientEnabled":true},"server":{"ingress":{"annotations":{"nginx.ingress.kubernetes.io/proxy-buffer-size":"256k","nginx.ingress.kubernetes.io/rewrite-target":"/$2"},"enabled":false,"hostname":"{{ .Values.global.dnpm.hostname }}","path":"/auth(/|$)(.*)","pathType":"ImplementationSpecific","tls":false},"publicUrl":"{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}/auth/{{ end }}","trustedOrigins":["{{ if .Values.global.dnpm.hostname }}{{ ternary \"https\" \"http\" .Values.global.dnpm.tls }}://{{ .Values.global.dnpm.hostname }}{{ end }}"]}}` | Values passed to the Authup subchart (https://github.com/authup/helm), an unconditional dependency of this chart (see Chart.yaml): the portal and the backend both authenticate against it, and there is no supported way to run this chart without it. The values below are the wiring this chart needs; everything the Authup chart offers can be set here as well.  There is deliberately no `enabled` key here, and setting one explicitly (`--set authup.enabled=...`, either value) fails the render: Authup/helm's own values.schema.json is `additionalProperties: false` at chart ROOT (global is open again as of 0.2.2, but root is not) and declares no `enabled` property, so merging one in fails Authup's own schema validation the moment the subchart renders, which is unconditional. See `.agents/references/authup-helm.md` for the full mechanism; that constraint still applies to any future attempt to reintroduce a toggle. |
 | authup.adminConsole | object | `{"enabled":false}` | The DNPM portal is the console, so the Authup admin console stays off |
 | authup.auth.existingSecret | string | `"{{ .Release.Name }}-dnpm-auth"` | Must name the same Secret as global.dnpm.auth.secretName |
 | authup.auth.secretKeys | object | `{}` | Override Authup's own secret key names (e.g. systemClientSecretKey) if the shared Secret uses non-default keys. Empty by default: Authup's own "system-client-secret" default already matches auth.secretKeys.systemClientSecretKey below; set systemClientSecretKey here only to diverge from it deliberately, and the guard in validations.yaml will catch an accidental mismatch. |
@@ -358,7 +363,7 @@ NOTES warning whenever generated credentials are in play.
 | backend.timezone | string | `"Europe/Berlin"` | Timezone for the backend's LocalDateTime values |
 | backend.tolerations | list | `[]` | Tolerations |
 | backend.topologySpreadConstraints | list | `[]` | Topology spread constraints (a missing labelSelector is filled with the pod's selector labels) |
-| backend.waitForAuthup.enabled | bool | `true` | Block the backend container behind an init container that polls Authup before it starts. The api-gateway's StandaloneAuthupClient calls Authup eagerly during Guice provisioning (permission/role model setup) and crashes the whole process on an unexpected response instead of retrying, so a fresh install (which starts the backend and Authup at the same time, every time) races Authup's own boot and can crash-loop long enough for Kubernetes' exponential backoff to eat most of the install budget even though Authup recovers quickly. The wait container reuses the backend's own image (it already ships curl: its own Dockerfile HEALTHCHECK runs curl against itself) so this adds no image and no new value to pull or configure. Left enabled by default even when authup.enabled=false: an externally managed IdP is normally already up, so the wait passes on its first attempt, but keeping it on also catches a wrong externalAuthup.internalUrl at install time instead of letting the backend crash-loop against it. |
+| backend.waitForAuthup.enabled | bool | `true` | Block the backend container behind an init container that polls Authup before it starts. The api-gateway's StandaloneAuthupClient calls Authup eagerly during Guice provisioning (permission/role model setup) and crashes the whole process on an unexpected response instead of retrying, so a fresh install (which starts the backend and Authup at the same time, every time) races Authup's own boot and can crash-loop long enough for Kubernetes' exponential backoff to eat most of the install budget even though Authup recovers quickly. The wait container reuses the backend's own image (it already ships curl: its own Dockerfile HEALTHCHECK runs curl against itself) so this adds no image and no new value to pull or configure. Authup is always this release's own subchart, deployed alongside the backend on every install, so this race is always in play; there is no externally managed IdP case where it would be safe to turn off. |
 | backend.waitForAuthup.intervalSeconds | int | `5` | Seconds between polling attempts |
 | backend.waitForAuthup.timeoutSeconds | int | `300` | Give up and fail the pod after this many seconds, rather than hanging until the Helm/kubectl install timeout |
 | brokerProxy.affinity | object | `{}` | Affinity (overrides the anti-affinity preset when set) |
@@ -398,16 +403,11 @@ NOTES warning whenever generated credentials are in play.
 | brokerProxy.upstream | string | `"https://dnpm.medizin.uni-tuebingen.de"` | Broker base URL the proxy forwards to |
 | commonAnnotations | object | `{}` | Annotations added to every rendered object |
 | commonLabels | object | `{}` | Labels added to every rendered object |
-| externalAuthup.clientId | string | `"system"` | OAuth2 client the backend authenticates as |
-| externalAuthup.existingSecret | string | `""` | Existing Secret holding the client secret ("" = the shared auth Secret) |
-| externalAuthup.existingSecretKey | string | `"system-client-secret"` | Key inside that Secret |
-| externalAuthup.internalUrl | string | `""` | In-cluster Authup URL for the backend and the portal's SSR side. "" = derived from the subchart's own Service when authup.enabled=true, or from externalAuthup.url (falling back to the derived public URL) when authup.enabled=false and no in-cluster address is reachable otherwise. |
-| externalAuthup.url | string | `""` | Browser-facing Authup URL when authup.enabled=false (tpl-rendered) |
 | extraDeploy | list | `[]` | Extra objects to deploy alongside the release (tpl-rendered) |
 | fullnameOverride | string | `""` | Override the fully qualified release name |
 | global | object | `{"defaultStorageClass":"","dnpm":{"auth":{"secretName":"{{ .Release.Name }}-dnpm-auth"},"hostname":"","tls":false},"imagePullSecrets":[],"imageRegistry":""}` | Global values shared with subcharts |
 | global.defaultStorageClass | string | `""` | Global default storage class for persistent volumes. Named to match the Authup subchart's own global.defaultStorageClass so setting it here also applies to Authup's built-in PostgreSQL/MySQL/Valkey PVCs. |
-| global.dnpm | object | `{"auth":{"secretName":"{{ .Release.Name }}-dnpm-auth"},"hostname":"","tls":false}` | Cross-chart DNPM:DIP settings, read by this chart's own URL derivation (backend/portal) and by the Authup wiring below. Must live under global: Helm only shares global values with subcharts, and the Authup subchart's server.publicUrl/trustedOrigins/ingress.hostname below are tpl-rendered in ITS OWN context, so they can only see this data if it arrives via global. Requires authup/helm >= 0.2.2: 0.2.0 and 0.2.1 shipped a closed (additionalProperties: false) global schema node that rejected this key outright, aborting the render the moment authup.enabled=true. |
+| global.dnpm | object | `{"auth":{"secretName":"{{ .Release.Name }}-dnpm-auth"},"hostname":"","tls":false}` | Cross-chart DNPM:DIP settings, read by this chart's own URL derivation (backend/portal) and by the Authup wiring below. Must live under global: Helm only shares global values with subcharts, and the Authup subchart's server.publicUrl/trustedOrigins/ingress.hostname below are tpl-rendered in ITS OWN context, so they can only see this data if it arrives via global. Requires authup/helm >= 0.2.2: 0.2.0 and 0.2.1 shipped a closed (additionalProperties: false) global schema node that rejected this key outright, aborting the render on every install (Authup is an unconditional subchart dependency, so it always renders). |
 | global.dnpm.auth.secretName | string | `"{{ .Release.Name }}-dnpm-auth"` | Name of the Secret holding the Authup admin password and system client secret. Rendered as a template on both sides: this chart creates it, the Authup subchart reads it through authup.auth.existingSecret. Overriding it here means overriding authup.auth.existingSecret too. |
 | global.dnpm.hostname | string | `""` | Public hostname of the node, shared by every route ("" = no ingress) |
 | global.dnpm.tls | bool | `false` | Serve the public hostname over https |

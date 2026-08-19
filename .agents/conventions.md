@@ -28,6 +28,17 @@
 - Update the `artifacthub.io/changes` annotation in `Chart.yaml` for
   user-visible chart changes (the `lint-artifacthub` CI job runs `ah lint`,
   which validates the format).
+- A breaking value change needs an entry in `charts/dnpm-dip/BREAKING.md`
+  describing the migration - always. It also needs a fail-loud tripwire in
+  `templates/validations.yaml`, but ONLY when possible: under the strict
+  generated `values.schema.json`, Helm validates values against the schema
+  before any template renders, so a tripwire can only fire for a key
+  `values.yaml` still declares (a rename or a changed meaning). When a
+  change removes a key outright, there is nothing left for a tripwire to
+  read; the schema's own "Additional property `<key>` is not allowed" IS the
+  migration signal, and the `BREAKING.md` entry stands alone. See
+  `BREAKING.md`'s "The rule" for the full reasoning, and the `0.2.0` entry
+  there (Authup's `externalAuthup.*` removal) for a worked example.
 
 ## Releases & publishing
 

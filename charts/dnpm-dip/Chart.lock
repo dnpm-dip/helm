@@ -2,5 +2,5 @@ dependencies:
 - name: authup
   repository: oci://ghcr.io/authup/helm
   version: 0.2.2
-digest: sha256:76b94d7e9347ee97dddcda74b7e9311baca9b21a045183f79bc226486ed1812e
-generated: "2026-08-19T12:05:46.872265+02:00"
+digest: sha256:595cb0f1c457ed98a0f1beec00b5ea88c3fc8c577c9f3b20471798f947618e48
+generated: "2026-08-19T21:53:23.316757+02:00"

@@ -89,7 +89,7 @@ spec:
               until curl --fail --silent --output /dev/null "${AUTHUP_WAIT_URL}"; do
                 attempt=$((attempt + 1))
                 if [ "${attempt}" -ge "${max_attempts}" ]; then
-                  echo "Authup at ${AUTHUP_WAIT_URL} did not become reachable within {{ .Values.backend.waitForAuthup.timeoutSeconds }}s; check authup.enabled, or externalAuthup.internalUrl if pointing at an external IdP" >&2
+                  echo "Authup at ${AUTHUP_WAIT_URL} did not become reachable within {{ .Values.backend.waitForAuthup.timeoutSeconds }}s; check the authup subchart's pod status" >&2
                   exit 1
                 fi
                 sleep {{ .Values.backend.waitForAuthup.intervalSeconds }}

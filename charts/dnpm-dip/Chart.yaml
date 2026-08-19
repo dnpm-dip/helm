@@ -22,7 +22,6 @@ dependencies:
   - name: authup
     version: 0.2.2
     repository: oci://ghcr.io/authup/helm
-    condition: authup.enabled
 annotations:
   artifacthub.io/license: MIT
   artifacthub.io/changes: |

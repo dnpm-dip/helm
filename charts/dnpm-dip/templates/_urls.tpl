@@ -41,13 +41,15 @@ Browser-facing portal URL.
 {{- end -}}
 
 {{/*
-Browser-facing Authup URL. Mirrors what values.yaml pre-wires into the subchart.
+Browser-facing Authup URL. Always derived from global.dnpm.* (there is no
+override: Authup is an unconditional subchart dependency and its publicUrl
+is pre-wired from the same source in values.yaml's authup.server.publicUrl,
+so the two cannot diverge). Mirrors what values.yaml pre-wires into the
+subchart.
 */}}
 {{- define "dnpm.authup.publicUrl" -}}
 {{- $base := include "dnpm.publicBaseUrl" . -}}
-{{- if .Values.externalAuthup.url -}}
-{{- include "dnpm.assertUrlScheme" (dict "value" (include "dnpm.tplvalues.render" (dict "value" .Values.externalAuthup.url "context" .)) "name" "externalAuthup.url") -}}
-{{- else if $base -}}
+{{- if $base -}}
 {{- printf "%s/auth/" $base -}}
 {{- end -}}
 {{- end -}}

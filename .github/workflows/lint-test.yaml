@@ -97,5 +97,4 @@ jobs:
         run: |
           namespace="dnpm-dip-$(uuidgen | tr '[:upper:]' '[:lower:]')"
           kubectl create namespace "$namespace"
-          kubectl apply -n "$namespace" -f charts/dnpm-dip/ci/manifests/
           ct install --namespace "$namespace" --config .github/configs/ct.yaml

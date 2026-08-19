@@ -106,36 +106,46 @@ its "why" - read DESIGN.md before changing any of these.
    `authup.server.ingress.hostname`) evaluated IN THE SUBCHART'S OWN
    context, so an operator sets `global.dnpm.hostname` once. This requires
    `authup/helm` >= 0.2.2 (0.2.0/0.2.1 shipped a closed `global` schema that
-   rejected the extra `dnpm` key outright). Separately, Authup's chart ROOT
-   schema has no `enabled` property even in 0.2.2 and is
-   `additionalProperties: false`, so `values.yaml`'s own `authup:` block
-   deliberately never declares an `enabled:` default - see
-   `.agents/references/authup-helm.md` for the full mechanism and why an
-   explicit `--set authup.enabled=true` still fails.
+   rejected the extra `dnpm` key outright). Authup is an UNCONDITIONAL
+   subchart dependency (`Chart.yaml` carries no `condition:`): it always
+   renders. Separately, Authup's chart ROOT schema has no `enabled` property
+   even in 0.2.2 and is `additionalProperties: false`, so `values.yaml`'s own
+   `authup:` block does not declare one either, and MUST NOT: an explicit
+   `--set authup.enabled=<anything>` still fails Authup's own schema
+   validation the moment the subchart renders (there is no `condition:` left
+   to consume that key first) - see `.agents/references/authup-helm.md` for
+   the full mechanism. This constrains any future attempt to reintroduce a
+   toggle, not just the removed one.
 10. **URL values must carry a scheme, and the guarantee now rests on
     unconditional call sites, not a dedicated guard.** `dnpm.assertUrlScheme`
-    (`_urls.tpl`) runs whenever `dnpm.apiUrl` / `dnpm.portalUrl` /
-    `dnpm.authup.publicUrl` is evaluated, so a scheme-less `backend.publicUrl`,
-    `portal.publicUrl` or `externalAuthup.url` fails the render wherever one
-    of those is evaluated. `validations.yaml` used to force all three eagerly
-    on every render; that block was deleted (commit `97dc06b`) after
-    verifying empirically that it was fully redundant: `NOTES.txt`
-    unconditionally evaluates all three at the top of the file, before any of
-    its own `{{- if }}` guards, and Helm always evaluates `NOTES.txt` as part
-    of a full chart render even when its output is not shown (`helm template
-    --show-only <unrelated file>` still evaluates it); `backend/configmap-env.yaml`
-    evaluates `dnpm.apiUrl` unconditionally (the backend is never optional),
-    into an `$apiUrl` variable ABOVE the `{{- if }}` that decides whether
+    (`_urls.tpl`) runs whenever `dnpm.apiUrl` / `dnpm.portalUrl` is
+    evaluated, so a scheme-less `backend.publicUrl` or `portal.publicUrl`
+    fails the render wherever one
+    of those is evaluated (a THIRD URL, the Authup public URL, used to carry
+    the same assertion when `externalAuthup.url` was a real value; now that
+    Authup is an unconditional dependency, `dnpm.authup.publicUrl` is
+    composed entirely from `global.dnpm.*` and never calls
+    `dnpm.assertUrlScheme` at all, because there is no longer a user-supplied
+    value for it to check - see `_urls.tpl`). `validations.yaml` used to
+    force all three eagerly on every render; that block was deleted (commit
+    `97dc06b`) after verifying empirically that it was fully redundant:
+    `NOTES.txt` unconditionally evaluates `dnpm.apiUrl` and `dnpm.portalUrl`
+    at the top of the file, before any of its own `{{- if }}` guards, and
+    Helm always evaluates `NOTES.txt` as part of a full chart render even
+    when its output is not shown (`helm template --show-only <unrelated
+    file>` still evaluates it); `backend/configmap-env.yaml` evaluates
+    `dnpm.apiUrl` unconditionally (the backend is never optional), into an
+    `$apiUrl` variable ABOVE the `{{- if }}` that decides whether
     `HATEOAS_HOST` is emitted at all - the emission is conditional, the
     evaluation deliberately is not; and `portal/configmap-env.yaml` plus
     `portal/deployment.yaml`'s `checksum/env` annotation both evaluate
-    `dnpm.apiUrl` and `dnpm.authup.publicUrl` whenever `portal.enabled` (the
-    default). **This is fragile, not load-bearing: if a future change makes
-    any of these call sites conditional, or removes `NOTES.txt`'s
-    unconditional top-of-file evaluation, the scheme assertion silently stops
-    firing for whatever URL that call site was the last one still checking
-    (`dnpm.portalUrl` in particular has no other unconditional call site once
-    `NOTES.txt`'s is gone - `portal/httproute.yaml` only evaluates it when
+    `dnpm.apiUrl` whenever `portal.enabled` (the default). **This is
+    fragile, not load-bearing: if a future change makes any of these call
+    sites conditional, or removes `NOTES.txt`'s unconditional top-of-file
+    evaluation, the scheme assertion silently stops firing for whatever URL
+    that call site was the last one still checking (`dnpm.portalUrl` in
+    particular has no other unconditional call site once `NOTES.txt`'s is
+    gone - `portal/httproute.yaml` only evaluates it when
     `portal.route.enabled`), and a malformed URL reaches a running pod
     instead of failing the render. Anyone removing or conditionalizing one of
     these call sites must add back an explicit, unconditional assertion in
@@ -257,11 +267,13 @@ its "why" - read DESIGN.md before changing any of these.
   template must resolve in `values.yaml`
   (`scripts/check-values-coverage.py`, run by `make lint-values-coverage`
   and CI). Strict schema + a missing key = a silently unusable feature. The
-  audit only matches a literal dotted `.Values.foo.bar` chain - `_authup.tpl`'s
-  `dnpm.authup.enabled` helper deliberately reads `authup.enabled` via
-  `index .Values.authup "enabled"` instead, both to dodge the schema
-  conflict in rule 9 above and to avoid a values-coverage false positive
-  for a key `values.yaml` intentionally never defaults.
+  audit only matches a literal dotted `.Values.foo.bar` chain -
+  `validations.yaml`'s Authup Service-name derivation guard deliberately
+  reads `authup.fullnameOverride` / `authup.nameOverride` via
+  `index .Values.authup "fullnameOverride"` instead, both because
+  `values.yaml` never declares either key (they are Authup's own subchart
+  values, not this chart's) and to avoid a values-coverage false positive
+  for keys this chart intentionally never defaults.
 - **The audit's other blind spot: values read through a VARIABLE.** A shared
   helper that takes a values subtree as an argument and reads fields off it
   (`$route.matches`, `$ing.tls` in `_ingress.tpl`) spells no dotted chain,

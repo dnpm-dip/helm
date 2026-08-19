@@ -28,8 +28,9 @@
 - **HttpPollingModule** (optional, `polling.enabled`) - polls the broker
   proxy's queue for sites that cannot receive inbound federated-query
   callbacks directly.
-- optionally, [**Authup**](https://authup.org) as a subchart dependency for
-  the IdP the backend and the portal both authenticate against.
+- [**Authup**](https://authup.org) as a required subchart dependency for the
+  IdP the backend and the portal both authenticate against. The portal
+  cannot function without it, and there is no external-IdP alternative.
 
 > This chart is pre-1.0: breaking changes land on the middle version digit and
 > are documented in [BREAKING.md](./BREAKING.md). Pin your chart version.
@@ -111,8 +112,7 @@ every other URL from it:
 
 - the backend's public API URL (`HATEOAS_HOST`), served under `<hostname>/api`
 - the portal's public URL, served under `<hostname>/`
-- Authup's public URL, served under `<hostname>/auth/` - both when this chart
-  deploys Authup itself and when it points at an external one
+- Authup's public URL, served under `<hostname>/auth/`
 - the portal's browser-facing API and Authup URLs, and the Authup origin
   appended to Authup's trusted origins so the portal's login round-trip works
   out of the box
@@ -127,11 +127,13 @@ and never tpl-renders it, so set it explicitly - the render fails if it
 disagrees with this chart's routes.
 
 Each derived URL has its own override for a site that does not put every
-component behind one path on one hostname: `backend.publicUrl`,
-`portal.publicUrl` / `portal.apiUrl` / `portal.authupUrl`, and
-`externalAuthup.url`. Every URL value, derived or explicit, is asserted to
-carry a `http://` or `https://` scheme at render time, not only once some
-other template first consumes it.
+component behind one path on one hostname: `backend.publicUrl` and
+`portal.publicUrl` / `portal.apiUrl` / `portal.authupUrl`. Every URL value,
+derived or explicit, is asserted to carry a `http://` or `https://` scheme
+at render time, not only once some other template first consumes it.
+Authup's own public URL has no override: it always derives from
+`global.dnpm.*`, matching what this chart pre-wires into the subchart's own
+`authup.server.publicUrl`.
 
 Changing `backend.publicUrl` (or `global.dnpm.hostname`) later changes
 `HATEOAS_HOST`: the broker and every peer must be told about the new address,
@@ -182,12 +184,15 @@ certificate through `extraTls` if you keep them on one host.
 
 ## The Authup dependency
 
-The Authup subchart dependency requires **authup/helm >= 0.2.2**. Cross-chart
-wiring travels only through `global.dnpm.*` (Helm shares `global` values with
-a subchart's own render context, and nothing else crosses that boundary);
-authup/helm 0.2.0 and 0.2.1 shipped a closed (`additionalProperties: false`)
-`global` values schema that rejected the extra `dnpm` key outright, aborting
-the render the moment `authup.enabled=true`. 0.2.2 reopened `global`.
+Authup is a required subchart dependency: there is no `authup.enabled` value
+and no external-IdP alternative, since the portal and the backend cannot
+function without an identity provider. The dependency requires
+**authup/helm >= 0.2.2**. Cross-chart wiring travels only through
+`global.dnpm.*` (Helm shares `global` values with a subchart's own render
+context, and nothing else crosses that boundary); authup/helm 0.2.0 and
+0.2.1 shipped a closed (`additionalProperties: false`) `global` values
+schema that rejected the extra `dnpm` key outright, aborting the render on
+every install. 0.2.2 reopened `global`.
 
 ## GitOps / ArgoCD
 

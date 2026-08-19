@@ -38,29 +38,19 @@ Backend (api-gateway):
   usual reason a node cannot be reached by anyone else.
 {{- end }}
 
-{{- if include "dnpm.authup.enabled" . }}
-
 Authup (identity provider, managed by this release):
 {{- if $authupUrl }}
   Public URL: {{ $authupUrl }}
 {{- end }}
   In-cluster URL: {{ $authupInternalUrl }}
-{{- else }}
-
-Authup (identity provider, external):
-  URL: {{ $authupUrl | default .Values.externalAuthup.url }}
-  In-cluster URL used by the backend and the portal's server side: {{ $authupInternalUrl }}
-{{- end }}
 
 Credentials:
-{{- if include "dnpm.authup.enabled" . }}
   Authup admin username: admin
 {{- if .Values.auth.existingSecret }}
   Authup admin password: stored in your secret "{{ include "dnpm.auth.secretName" . }}" (key: {{ .Values.auth.secretKeys.adminPasswordKey }})
 {{- else }}
   Authup admin password:
     kubectl -n {{ include "dnpm.namespace" . }} get secret {{ include "dnpm.auth.secretName" . }} -o jsonpath='{.data.{{ .Values.auth.secretKeys.adminPasswordKey }}}' | base64 -d
-{{- end }}
 {{- end }}
   Backend system-client secret (the credential the backend authenticates to Authup with):
     kubectl -n {{ include "dnpm.namespace" . }} get secret {{ include "dnpm.authup.clientSecretName" . }} -o jsonpath='{.data.{{ include "dnpm.authup.clientSecretKey" . }}}' | base64 -d

@@ -63,7 +63,7 @@ JAVA_OPTS: {{ .Values.backend.javaOpts | quote }}
   "ACTIVE_FEDERATED_QUERY_USE_CASES" "set backend.federatedQueryUseCases instead"
   "HGNC_GENESET_URL" "set backend.hgnc.genesetUrl instead"
   "JAVA_OPTS" "set backend.javaOpts instead; the image bakes JAVA_OPTS=-Xmx2g, a fixed heap that ignores backend.resources.limits.memory and OOM-kills the container, so the chart must own this env var to size the heap from the container's actual memory limit"
-  "AUTHUP_URL" "set externalAuthup.clientId / externalAuthup.internalUrl instead; this env carries the Authup credential and is always rendered as a secret-backed entry, never through backend.config"
+  "AUTHUP_URL" "this env carries the Authup credential and points at the Authup subchart in-cluster; it is always rendered as a secret-backed entry, never through backend.config"
   "APPLICATION_SECRET" "set auth.applicationSecret instead; this env is always rendered as a secret-backed entry, never through backend.config"
 -}}
 {{- range $k, $v := .Values.backend.config }}

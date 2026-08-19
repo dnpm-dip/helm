@@ -40,9 +40,11 @@ looks like, and every deviation from it is listed with a reason.
    other file is a shipped default plus a raw override plus
    `existingConfigMap`.
 5. **Authup is a dependency, not a copy.** `authup/helm` already solves the
-   IdP: secrets, database, migrations, ingress, probes. This chart declares a
-   conditional subchart dependency and wires it, rather than re-templating an
-   Authup Deployment as compose does.
+   IdP: secrets, database, migrations, ingress, probes. This chart declares an
+   unconditional subchart dependency and wires it, rather than re-templating
+   an Authup Deployment as compose does. Authup is required, not optional: the
+   portal's login flow and the backend's own eager Authup bootstrap both need
+   a running instance, and there is no other IdP path this chart supports.
 6. **Solo-maintainable repo, identical to `authup/helm`.** release-please owns
    versions, helm-docs and helm-schema generate the README and JSON schema
    under CI drift gates, `ct` lints and installs on kind, hevi publishes to
@@ -54,7 +56,7 @@ looks like, and every deviation from it is listed with a reason.
 ```
 dnpm-dip/helm
 ├── charts/dnpm-dip/
-│   ├── Chart.yaml               # apiVersion v2, one conditional dependency (authup)
+│   ├── Chart.yaml               # apiVersion v2, one unconditional dependency (authup)
 │   ├── values.yaml              # "# --" helm-docs comments + "# @schema" blocks
 │   ├── values.schema.json       # GENERATED (dadav/helm-schema), drift-gated
 │   ├── README.md                # GENERATED (helm-docs), drift-gated
@@ -64,11 +66,9 @@ dnpm-dip/helm
 │   ├── .helmignore
 │   ├── ci/                      # ct install scenario matrix (one install per file)
 │   │   ├── default-values.yaml          # authup subchart + built-in postgres
-│   │   ├── external-authup-values.yaml  # authup.enabled=false + fixture IdP
 │   │   ├── broker-values.yaml           # forward proxy + polling module
 │   │   ├── peer2peer-values.yaml        # connector type peer2peer + peer list
 │   │   └── headless-values.yaml         # portal.enabled=false (API-only node)
-│   ├── ci/manifests/            # fixtures pre-applied before ct install
 │   └── templates/
 │       ├── _helpers.tpl         # names, labels, images, tplvalues, affinity, securityContext
 │       ├── _secrets.tpl         # lookup-or-generate + existingSecret resolution
@@ -76,7 +76,7 @@ dnpm-dip/helm
 │       ├── _ingress.tpl         # shared Ingress + HTTPRoute renderers
 │       ├── _backend-env.tpl     # configEnv map + secretEnv list + shared volumes
 │       ├── _portal-env.tpl      # portal configEnv map
-│       ├── _authup.tpl          # subchart service/secret coordinates + external Authup
+│       ├── _authup.tpl          # Authup subchart service/secret coordinates
 │       ├── validations.yaml     # render-nothing fail-fast guards
 │       ├── serviceaccount.yaml
 │       ├── extra-list.yaml      # extraDeploy passthrough
@@ -210,21 +210,28 @@ Nothing sensitive is ever rendered as a pod env literal or into a ConfigMap.
   `lookup` is inert under `helm template` and ArgoCD, so GitOps users must set
   values explicitly or use `existingSecret`. NOTES and the README say so.
 
-### 3.5 Authup: the subchart dependency
+### 3.5 Authup: the required subchart dependency
+
+Authup is not optional. The portal's login flow and the backend's own
+`StandaloneAuthupClient` bootstrap (it calls Authup eagerly during Guice
+provisioning, before the process can even finish starting - the reason
+`backend.waitForAuthup` exists at all) both need a running IdP, and this
+chart supports exactly one: the Authup subchart it deploys as part of the
+same release. An earlier revision made this conditional (`authup.enabled`
+gating `Chart.yaml`'s dependency, with an `externalAuthup.*` escape hatch
+pointing at an externally managed instance), but nothing in the chart's own
+design ever treated "no Authup" as a real deployment shape: `waitForAuthup`,
+the shared credential Secret, and every derived URL all assume Authup is
+there. The dependency is now unconditional, matching `PrivateAIM/helm`'s
+`flame-hub` precedent, whose own `authup` dependency
+(`charts/flame-hub/Chart.yaml`) carries no `condition:` at all:
 
 ```yaml
 authup:
-  enabled: true          # Chart.yaml condition
   adminConsole:
     enabled: false       # the DNPM portal is the console
   auth:
     systemClientEnabled: true
-externalAuthup:
-  url: ""                # browser-facing URL when authup.enabled=false
-  internalUrl: ""        # in-cluster URL for the backend and portal SSR
-  clientId: system
-  existingSecret: ""     # secret holding the system client secret
-  existingSecretKey: system-client-secret
 ```
 
 **Credentials: this chart owns the Secret, Authup consumes it.** The
@@ -262,8 +269,12 @@ credential never leaves the Secret object.
 
 **In-cluster addressing.** `authup/helm` names its server Service
 `<release>-authup-server` on port 3000 (verified by rendering the chart). A
-helper derives it, and `externalAuthup.internalUrl` overrides it: required
-for an external IdP, and for anyone who sets `authup.fullnameOverride`.
+helper derives it directly, with no override: `validations.yaml`'s Authup
+Service-name derivation guard instead fails the render for the cases that
+would break the derivation (a release name over 45 characters, one that
+already contains "authup", or `authup.fullnameOverride`/`nameOverride`), so
+the only remedies are a shorter release name or leaving Authup's own naming
+alone.
 
 Cross-chart wiring uses `global.dnpm.*`: the only values a subchart and a
 parent can share, and the same mechanism `flame-hub` uses for its PostgreSQL
@@ -290,7 +301,8 @@ authup:
 
 This requires `authup/helm` >= 0.2.2: 0.2.0 and 0.2.1 shipped a closed
 (`additionalProperties: false`) `global` schema node that rejected the extra
-`dnpm` key outright, aborting the render whenever Authup was enabled.
+`dnpm` key outright, aborting the render on every install, since Authup is
+an unconditional dependency and always renders.
 
 Deliberate deviations from compose: the Authup subchart keeps its own default
 database (built-in PostgreSQL) rather than compose's MySQL, and its admin
@@ -558,10 +570,10 @@ failing loudly:
   (the broker rejects malformed site identifiers).
 - No hostname while any ingress or route is enabled; any URL value without a
   scheme (asserted again after `tpl` rendering, as in `authup/helm`).
-- `authup.enabled` and `externalAuthup.url` both set, or neither.
-- `authup.enabled` without `authup.auth.systemClientEnabled` (the backend
-  cannot authenticate).
-- `externalAuthup.url` without a resolvable client-secret source.
+- `authup.auth.systemClientEnabled` not true (the backend cannot
+  authenticate); the shared auth Secret name/key diverging between
+  `global.dnpm.auth.secretName` and `authup.auth.existingSecret` (or the two
+  charts' `secretKeys`).
 - `connector.type: peer2peer` with an empty peer list; `connector.type: broker`
   with neither the broker proxy enabled nor an explicit broker base URL.
 - `peer2peer.exposure: mtls` (or `etl.exposure: mtls`/`basicAuth`) without its
@@ -620,10 +632,9 @@ gated on `ct list-changed`. The install timeout is generous: JVM boot plus
 catalog loading plus a first HGNC fetch.
 
 Scenario matrix (`ci/*-values.yaml`): default (Authup subchart, built-in
-postgres), external Authup against a fixture, broker proxy + polling,
-peer2peer connector, and a headless (portal-less) node. Ingress-dependent
-paths are covered by `make template` rather than by kind, which has no
-controller.
+postgres), broker proxy + polling, peer2peer connector, and a headless
+(portal-less) node. Ingress-dependent paths are covered by `make template`
+rather than by kind, which has no controller.
 
 ### 4.3 Dependency automation
 

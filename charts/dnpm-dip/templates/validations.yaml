@@ -27,15 +27,9 @@ heading rather than interleaving.
      additionally honors auth.existingSecret, so an operator who points this
      chart at an existing Secret via auth.existingSecret (without also
      updating authup.auth.existingSecret to match) is still caught here
-     instead of silently comparing against the unused default. Enablement is
-     read through the dnpm.authup.enabled helper (see _authup.tpl) rather
-     than a direct dotted reference to authup's "enabled" child: that key is
-     deliberately never defaulted in values.yaml (Authup's root values
-     schema is closed and declares no "enabled" property, even as of 0.2.2
-     which reopened "global"), so a literal dotted reference here would both
-     be a values-coverage false positive and evaluate wrong when the key is
-     absent (the default, meaning "enabled"). */}}
-{{- if include "dnpm.authup.enabled" . -}}
+     instead of silently comparing against the unused default. Authup is an
+     unconditional subchart dependency (no Chart.yaml condition), so this
+     guard always applies. */}}
 {{- $ours := include "dnpm.auth.secretName" . -}}
 {{- $theirs := include "dnpm.tplvalues.render" (dict "value" (.Values.authup.auth.existingSecret | default "") "context" .) -}}
 {{- if ne $ours $theirs -}}
@@ -56,17 +50,10 @@ heading rather than interleaving.
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- end -}}
 
 {{/* -- Authup topology -- */}}
 
-{{- if and (include "dnpm.authup.enabled" .) .Values.externalAuthup.url -}}
-{{- fail "dnpm-dip: set either authup.enabled=true or externalAuthup.url, not both" -}}
-{{- end -}}
-{{- if and (not (include "dnpm.authup.enabled" .)) (not .Values.externalAuthup.url) -}}
-{{- fail "dnpm-dip: authup.enabled=false requires externalAuthup.url (the portal and the backend both need an IdP)" -}}
-{{- end -}}
-{{- if and (include "dnpm.authup.enabled" .) (not .Values.authup.auth.systemClientEnabled) -}}
+{{- if not .Values.authup.auth.systemClientEnabled -}}
 {{- fail "dnpm-dip: authup.auth.systemClientEnabled must stay true; the backend authenticates as the system client" -}}
 {{- end -}}
 
@@ -209,14 +196,12 @@ heading rather than interleaving.
 
 {{/* A parent chart cannot enable a subchart's ingress by derivation. Without
      this guard, an operator who turns on backend/portal ingress while
-     Authup is deployed but its own ingress stays off gets a node whose
-     /auth route silently does not exist: every login dead-ends, the exact
-     failure this chart's URL derivation exists to prevent. Enablement is
-     read through the dnpm.authup.enabled helper (see the shared-secret
-     guard above for why: authup's "enabled" key is deliberately never
-     defaulted in values.yaml). */}}
-{{- if and (or .Values.backend.ingress.enabled .Values.portal.ingress.enabled) (include "dnpm.authup.enabled" .) (not .Values.authup.server.ingress.enabled) -}}
-{{- fail "dnpm-dip: backend.ingress.enabled or portal.ingress.enabled requires authup.server.ingress.enabled=true (set it, or set authup.enabled=false with externalAuthup.url if Authup's route is handled elsewhere)" -}}
+     Authup's own ingress stays off gets a node whose /auth route silently
+     does not exist: every login dead-ends, the exact failure this chart's
+     URL derivation exists to prevent. Authup is an unconditional subchart
+     dependency, so this guard always applies. */}}
+{{- if and (or .Values.backend.ingress.enabled .Values.portal.ingress.enabled) (not .Values.authup.server.ingress.enabled) -}}
+{{- fail "dnpm-dip: backend.ingress.enabled or portal.ingress.enabled requires authup.server.ingress.enabled=true" -}}
 {{- end -}}
 
 {{/* This chart's own ingress TLS follows global.dnpm.tls when left null
@@ -228,7 +213,7 @@ heading rather than interleaving.
      dead-ends. Only fires when this chart's own routes DO get a TLS block, so
      a deployment terminating TLS in front of the controller (every tls
      pinned to false) stays valid. */}}
-{{- if and (include "dnpm.authup.enabled" .) .Values.authup.server.ingress.enabled -}}
+{{- if .Values.authup.server.ingress.enabled -}}
 {{- $backendTls := ternary .Values.global.dnpm.tls .Values.backend.ingress.tls (kindIs "invalid" .Values.backend.ingress.tls) -}}
 {{- $portalTls := ternary .Values.global.dnpm.tls .Values.portal.ingress.tls (kindIs "invalid" .Values.portal.ingress.tls) -}}
 {{- if and (or (and .Values.backend.ingress.enabled $backendTls) (and .Values.portal.ingress.enabled $portalTls)) (not .Values.authup.server.ingress.tls) -}}
@@ -245,12 +230,13 @@ heading rather than interleaving.
      "-server", and skips the "-authup" segment entirely when the release name
      already contains it. Past those bounds the composed name points at a host
      that does not exist and the backend cannot authenticate - a runtime dead
-     end with no render error, unless caught here. externalAuthup.internalUrl
-     is the escape hatch in both cases. The subchart's own name/fullname
-     overrides are read through `index` because values.yaml deliberately does
-     not declare them (see the authup: block's comment there), which would
-     otherwise be a values-coverage false positive. */}}
-{{- if and (include "dnpm.authup.enabled" .) (not .Values.externalAuthup.internalUrl) -}}
+     end with no render error, unless caught here. There is no override for
+     this URL: Authup is an unconditional subchart dependency, so the only
+     remedies are a shorter release name or leaving Authup's own naming
+     alone. The subchart's own name/fullname overrides are read through
+     `index` because values.yaml deliberately does not declare them (see the
+     authup: block's comment there), which would otherwise be a
+     values-coverage false positive. */}}
 {{- $reason := "" -}}
 {{- if gt (len .Release.Name) 45 -}}
 {{- $reason = printf "the release name is %d characters long, so Authup's own fullname is truncated at 52 characters before it appends \"-server\"" (len .Release.Name) -}}
@@ -260,6 +246,5 @@ heading rather than interleaving.
 {{- $reason = "authup.fullnameOverride / authup.nameOverride change the Authup Service name" -}}
 {{- end -}}
 {{- if $reason -}}
-{{- fail (printf "dnpm-dip: %s. The backend's AUTHUP_URL is composed as %q and would point at a Service that does not exist. Set externalAuthup.internalUrl to the Authup server Service URL (http://<service>:3000), or use a shorter release name." $reason (printf "%s-authup-server" .Release.Name)) -}}
-{{- end -}}
+{{- fail (printf "dnpm-dip: %s. The backend's AUTHUP_URL is composed as %q and would point at a Service that does not exist. Use a shorter release name, and leave authup.fullnameOverride/nameOverride unset." $reason (printf "%s-authup-server" .Release.Name)) -}}
 {{- end -}}

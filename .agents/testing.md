@@ -68,9 +68,7 @@ helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set back
   --set backend.replicaCount=2                                                  # single-replica invariant
 helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
   --set backend.persistence.enabled=false                                       # ephemeral data without opt-in
-helm template t charts/dnpm-dip $BASE --set authup.enabled=false                 # no IdP (needs externalAuthup.url)
-helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
-  --set authup.enabled=false --set externalAuthup.url=https://idp.example.org   # positive control: must NOT fail
+helm template t charts/dnpm-dip $BASE --set authup.enabled=false                 # Authup's own closed root schema rejects the key; a schema error, not a validations.yaml guard
 helm template t charts/dnpm-dip $BASE --set auth.existingSecret=x --set authup.auth.existingSecret=y   # mismatched shared Secret name
 helm template t charts/dnpm-dip $BASE --set backend.connector.type=peer2peer     # empty peers list
 helm template t charts/dnpm-dip $BASE --set backend.config.LOCAL_SITE=HACKED     # backend.config collision with a first-class env
@@ -89,19 +87,20 @@ helm template a-release-name-just-past-the-length-guard-thresh charts/dnpm-dip $
   --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid   # derived Authup Service name would be wrong (46-53 char window: Helm itself rejects release names over 53)
 ```
 
-Every line fails for the reason named in its own comment, except the one
-marked "positive control", which must render cleanly (it proves the "no
-IdP" guard above it does not false-positive once `externalAuthup.url` is
-actually set) - none of them hit an unrelated guard or a schema error first
-(the scheme-less-URL and config-collision lines fail inside
-`portal/deployment.yaml` and `backend/deployment.yaml` respectively, and the
-partial-certificate line inside `broker-proxy/secret.yaml`, not
-`validations.yaml` itself; every other failing line fails inside
-`validations.yaml`). Do not add a positive `--set authup.enabled=true` to
-any of them: it is redundant (omitting the key already means "enabled", see
-`architecture.md` rule 9) and, on an older `authup/helm` pin than the one
-this chart requires, would reintroduce the schema conflict rule 9
-describes.
+Every line fails for the reason named in its own comment - none of them hit
+an unrelated guard or a schema error first, with one deliberate exception:
+the `authup.enabled=false` line fails at the values.schema.json validation
+layer, before `validations.yaml` or any other template ever renders
+(Authup's own root schema is closed and declares no `enabled` property, and
+there is no `condition:` left in `Chart.yaml` to consume the key first - see
+`architecture.md` rule 9 / `references/authup-helm.md`). Every other failing
+line fails inside `validations.yaml`, except the scheme-less-URL and
+config-collision lines (`portal/deployment.yaml` and
+`backend/deployment.yaml` respectively) and the partial-certificate line
+(`broker-proxy/secret.yaml`). Do not add `--set authup.enabled=true` (or any
+other value for that key) to any of them expecting it to toggle Authup off
+or on: there is nothing left that reads it, and setting it at all only
+proves the schema rejection above.
 
 The generated `values.schema.json` must keep catching typos
 (`--set backend.replicaCountt=3` fails) while free-form maps stay open
@@ -135,8 +134,9 @@ this.
 ## kind install specifics
 
 - Scenario matrix = `charts/dnpm-dip/ci/*-values.yaml`; each file must make
-  the chart actually installable on kind (small resources, explicit
-  fixtures for the external-Authup scenario).
+  the chart actually installable on kind (small resources; no pre-applied
+  fixtures are needed any more now that Authup is always the subchart, not
+  an external instance).
 - The kind job only runs when `ct list-changed` reports chart changes, so
   docs-only PRs stay fast.
 - The install timeout needs to be generous: JVM boot plus catalog loading

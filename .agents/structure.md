@@ -21,7 +21,7 @@ dnpm-dip/helm
 │   └── workflows/{lint-test.yaml, release.yaml}
 └── charts/dnpm-dip/
     ├── Chart.yaml                # version owned by release-please; appVersion tracks the api-gateway release;
-    │                              # one dependency (authup, oci://ghcr.io/authup/helm, condition: authup.enabled)
+    │                              # one UNCONDITIONAL dependency (authup, oci://ghcr.io/authup/helm)
     ├── Chart.lock + charts/authup-*.tgz   # vendored Authup subchart (fetched by `make deps`, gitignored .tgz)
     ├── values.yaml                # single source: "# --" helm-docs comments + "# @schema" blocks
     ├── values.schema.json         # GENERATED (dadav/helm-schema)
@@ -29,14 +29,13 @@ dnpm-dip/helm
     ├── README.md.gotmpl           # helm-docs template: install one-liners, URL derivation, sub-API table, GitOps caveat
     ├── BREAKING.md                # value-migration ledger for the 0.x line
     ├── ci/                        # ct install scenario matrix, one install per *-values.yaml file
-    │   ├── default-values.yaml, broker-values.yaml, peer2peer-values.yaml,
-    │   │   headless-values.yaml, external-authup-values.yaml
-    │   └── manifests/             # fixtures pre-applied before ct install
+    │   └── default-values.yaml, broker-values.yaml, peer2peer-values.yaml,
+    │       headless-values.yaml
     └── templates/
         ├── _helpers.tpl           # names, labels, images, tplvalues, affinity, securityContext, storage class
         ├── _secrets.tpl           # lookup-or-generate raw secret values + the shared auth Secret's name
         ├── _urls.tpl              # publicUrl/apiUrl/portalUrl/authup-url derivation + scheme asserts
-        ├── _authup.tpl            # Authup subchart wiring: enabled?, in-cluster URL, client id/secret lookup
+        ├── _authup.tpl            # Authup subchart wiring: in-cluster URL, client id/secret lookup
         ├── _backend-env.tpl       # backend configEnv map, secretEnv list, config/data volumes + volumeMounts
         ├── _portal-env.tpl        # portal configEnv map: browser-facing vs. SSR API/Authup URL split
         ├── _broker-proxy.tpl      # broker proxy nginx config helpers
@@ -60,7 +59,7 @@ dnpm-dip/helm
 
 `charts/dnpm-dip` installs a complete DNPM:DIP site as a unit: the backend,
 an optional portal, an optional broker forward proxy, an optional polling
-module, and a conditional Authup dependency for the IdP. A site's components
+module, and a required Authup dependency for the IdP. A site's components
 are configured almost entirely from each other's URLs (see
 `architecture.md`'s URL-derivation invariant), so this chart does not split
 them across separate charts the way it might for an unrelated set of

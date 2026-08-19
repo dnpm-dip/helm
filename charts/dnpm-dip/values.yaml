@@ -20,7 +20,8 @@ global:
   # in ITS OWN context, so they can only see this data if it arrives via
   # global. Requires authup/helm >= 0.2.2: 0.2.0 and 0.2.1 shipped a closed
   # (additionalProperties: false) global schema node that rejected this key
-  # outright, aborting the render the moment authup.enabled=true.
+  # outright, aborting the render on every install (Authup is an
+  # unconditional subchart dependency, so it always renders).
   dnpm:
     # -- Public hostname of the node, shared by every route ("" = no ingress)
     hostname: ""
@@ -167,11 +168,10 @@ backend:
     # install budget even though Authup recovers quickly. The wait container
     # reuses the backend's own image (it already ships curl: its own
     # Dockerfile HEALTHCHECK runs curl against itself) so this adds no image
-    # and no new value to pull or configure. Left enabled by default even
-    # when authup.enabled=false: an externally managed IdP is normally
-    # already up, so the wait passes on its first attempt, but keeping it on
-    # also catches a wrong externalAuthup.internalUrl at install time instead
-    # of letting the backend crash-loop against it.
+    # and no new value to pull or configure. Authup is always this release's
+    # own subchart, deployed alongside the backend on every install, so this
+    # race is always in play; there is no externally managed IdP case where
+    # it would be safe to turn off.
     enabled: true
     # -- Give up and fail the pod after this many seconds, rather than
     # hanging until the Helm/kubectl install timeout
@@ -1118,25 +1118,20 @@ polling:
 # @schema
 # additionalProperties: true
 # @schema
-# -- Values passed to the Authup subchart (https://github.com/authup/helm).
-# The values below are the wiring this chart needs; everything the Authup chart
-# offers can be set here as well.
+# -- Values passed to the Authup subchart (https://github.com/authup/helm),
+# an unconditional dependency of this chart (see Chart.yaml): the portal and
+# the backend both authenticate against it, and there is no supported way to
+# run this chart without it. The values below are the wiring this chart
+# needs; everything the Authup chart offers can be set here as well.
 #
-# NOTE on `enabled`: deliberately NOT declared with a default value here.
-# Authup/helm's own values.schema.json is `additionalProperties: false` at
-# chart ROOT (global is open again as of 0.2.2, but root is not), so an
-# `enabled: true` key merged into the subchart's own values (exactly what
-# Chart.yaml's `condition: authup.enabled` needs present to gate rendering)
-# fails Authup's schema validation the moment the subchart actually renders.
-# Helm treats an unresolved condition path as "included" by default, so
-# omitting the key here still deploys Authup by default; set
-# `--set authup.enabled=false` to disable it (this chart's own templates read
-# the value through the dnpm.authup.enabled helper in _authup.tpl, which
-# never spells out a direct dotted reference to this key, so it does not
-# create a values-coverage false positive for a key this chart intentionally
-# never defaults). Explicitly setting `authup.enabled=true` re-triggers the
-# same upstream schema conflict; leave it unset to get the (equivalent)
-# default.
+# There is deliberately no `enabled` key here, and setting one explicitly
+# (`--set authup.enabled=...`, either value) fails the render: Authup/helm's
+# own values.schema.json is `additionalProperties: false` at chart ROOT
+# (global is open again as of 0.2.2, but root is not) and declares no
+# `enabled` property, so merging one in fails Authup's own schema validation
+# the moment the subchart renders, which is unconditional. See
+# `.agents/references/authup-helm.md` for the full mechanism; that
+# constraint still applies to any future attempt to reintroduce a toggle.
 authup:
   # @schema
   # additionalProperties: true
@@ -1199,23 +1194,6 @@ authup:
       annotations:
         nginx.ingress.kubernetes.io/rewrite-target: /$2
         nginx.ingress.kubernetes.io/proxy-buffer-size: 256k
-
-## @section External Authup
-
-externalAuthup:
-  # -- Browser-facing Authup URL when authup.enabled=false (tpl-rendered)
-  url: ""
-  # -- In-cluster Authup URL for the backend and the portal's SSR side. "" =
-  # derived from the subchart's own Service when authup.enabled=true, or
-  # from externalAuthup.url (falling back to the derived public URL) when
-  # authup.enabled=false and no in-cluster address is reachable otherwise.
-  internalUrl: ""
-  # -- OAuth2 client the backend authenticates as
-  clientId: system
-  # -- Existing Secret holding the client secret ("" = the shared auth Secret)
-  existingSecret: ""
-  # -- Key inside that Secret
-  existingSecretKey: system-client-secret
 
 ## @section Authentication
 
