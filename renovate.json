@@ -5,13 +5,13 @@
     ":semanticCommits",
     ":dependencyDashboard"
   ],
-  "enabledManagers": ["helm-values", "helm-requirements", "github-actions"],
+  "enabledManagers": ["helm-values", "helmv3", "github-actions"],
   "helm-values": {
     "managerFilePatterns": ["/charts\\/.+\\/values\\.yaml$/"]
   },
   "packageRules": [
     {
-      "matchManagers": ["helm-values", "helm-requirements"],
+      "matchManagers": ["helm-values", "helmv3"],
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps"
     },

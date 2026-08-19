@@ -505,7 +505,7 @@ controller.
 
 ### 4.3 Dependency automation
 
-renovate with the `helm-values`, `helm-requirements` and `github-actions`
+renovate with the `helm-values`, `helmv3` and `github-actions`
 managers: image tags in `values.yaml`, the Authup subchart version in
 `Chart.yaml`, and workflow actions, all as Conventional Commits. Because the
 dependency is a *published* chart, this is the whole story —
