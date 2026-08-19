@@ -221,30 +221,3 @@ heading rather than interleaving.
 {{- end -}}
 {{- end -}}
 
-{{/* -- Authup Service-name derivation -- */}}
-
-{{/* dnpm.authup.internalUrl (_authup.tpl) composes the Authup server Service
-     name as "<release>-authup-server", which is what Authup's own naming
-     produces only for a release name that is neither too long nor already
-     containing "authup": its fullname helper truncates at 52 before appending
-     "-server", and skips the "-authup" segment entirely when the release name
-     already contains it. Past those bounds the composed name points at a host
-     that does not exist and the backend cannot authenticate - a runtime dead
-     end with no render error, unless caught here. There is no override for
-     this URL: Authup is an unconditional subchart dependency, so the only
-     remedies are a shorter release name or leaving Authup's own naming
-     alone. The subchart's own name/fullname overrides are read through
-     `index` because values.yaml deliberately does not declare them (see the
-     authup: block's comment there), which would otherwise be a
-     values-coverage false positive. */}}
-{{- $reason := "" -}}
-{{- if gt (len .Release.Name) 45 -}}
-{{- $reason = printf "the release name is %d characters long, so Authup's own fullname is truncated at 52 characters before it appends \"-server\"" (len .Release.Name) -}}
-{{- else if contains "authup" .Release.Name -}}
-{{- $reason = printf "the release name already contains \"authup\", so Authup names its Service %q rather than %q" (printf "%s-server" (.Release.Name | trunc 52 | trimSuffix "-")) (printf "%s-authup-server" .Release.Name) -}}
-{{- else if or (index .Values.authup "fullnameOverride") (index .Values.authup "nameOverride") -}}
-{{- $reason = "authup.fullnameOverride / authup.nameOverride change the Authup Service name" -}}
-{{- end -}}
-{{- if $reason -}}
-{{- fail (printf "dnpm-dip: %s. The backend's AUTHUP_URL is composed as %q and would point at a Service that does not exist. Use a shorter release name, and leave authup.fullnameOverride/nameOverride unset." $reason (printf "%s-authup-server" .Release.Name)) -}}
-{{- end -}}
