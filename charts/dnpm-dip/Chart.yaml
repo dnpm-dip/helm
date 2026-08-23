@@ -1,8 +1,9 @@
 apiVersion: v2
 name: dnpm-dip
-description: DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the DNPM broker
+description: DNPM:DIP node - API gateway, portal and the plumbing that connects
+  a site to the DNPM broker
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "1.3.2"
 home: https://github.com/dnpm-dip
 sources:
