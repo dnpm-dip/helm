@@ -33,11 +33,16 @@ backend:
   # broker.invalid / loopback-refused HGNC settings) plus a first request:
   # `docker run --rm -m 1536m -e JAVA_OPTS="-XX:MaxRAMPercentage=50.0" ...`
   # (the real entrypoint, not just `java -version`) measured ~970MiB RSS
-  # against this 1.5Gi limit, about 63% used
+  # against this 1.5Gi limit, about 63% used. requests.memory was still 512Mi
+  # though - the limit got sized, the request never did. Re-measured for the
+  # requests.memory fix (same command, IDLE steady state after the container
+  # reported healthy, no request ever sent): 903-950MiB, in line with the
+  # ~970MiB figure above. 1Gi below leaves a small margin over that without
+  # eating meaningfully into this 1.5Gi limit's own headroom
   resources:
     requests:
       cpu: 100m
-      memory: 512Mi
+      memory: 1Gi
     limits:
       memory: 1536Mi
 

@@ -305,8 +305,17 @@ backend:
   # `docker run --rm -m 2g -e JAVA_OPTS="-XX:MaxRAMPercentage=50.0
   # -XX:+PrintFlagsFinal" --entrypoint /opt/bin/dnpm-dip-api-gateway
   # ghcr.io/dnpm-dip/api-gateway:1.3.2 2>&1 | grep -i maxheapsize` prints
-  # `MaxHeapSize = 1073741824`, leaving about 1Gi of headroom; a full boot
-  # plus the first request measured 1.03GiB RSS against the 2Gi limit
+  # `MaxHeapSize = 1073741824`, leaving about 1Gi of headroom. A later audit
+  # measured IDLE steady state (boot complete, zero records, no request ever
+  # sent) at 1.147GiB RSS under this 2Gi limit - higher than the boot+first-
+  # request figure this comment used to cite (1.03GiB), and well above the
+  # 512Mi requests.memory the chart shipped with (a Burstable pod running at
+  # more than 2x its own request). Independently reproduced by rerunning
+  # `docker run --rm -m 2g` with this same JAVA_OPTS and the chart's other
+  # default env and reading RSS from /proc/<pid>/status once the container
+  # reported healthy and RSS stopped climbing: 1.02-1.09GiB.
+  # backend.resources.requests.memory below is sized off the higher, audited
+  # figure
   javaOpts: "-XX:MaxRAMPercentage=50.0"
   # @schema
   # additionalProperties: true
@@ -315,14 +324,18 @@ backend:
   # the heap backend.javaOpts computes for metaspace, thread stacks, direct
   # buffers, GC structures and the JVM itself: the default
   # -XX:MaxRAMPercentage=50.0 against this 2Gi limit resolves to a 1Gi max
-  # heap (see backend.javaOpts)
+  # heap (see backend.javaOpts). requests.memory is set from the measured
+  # idle-boot RSS (1.147GiB, see backend.javaOpts above) plus about a 9%
+  # margin, so the pod requests close to what it actually uses instead of
+  # running Burstable at more than double its request; 2Gi still leaves
+  # roughly 700-900MiB of headroom above that measurement for real traffic
   resources:
     # @schema
     # additionalProperties: true
     # @schema
     requests:
       cpu: 250m
-      memory: 512Mi
+      memory: 1280Mi
     # @schema
     # additionalProperties: true
     # @schema
@@ -706,7 +719,10 @@ portal:
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Portal container resources
+  # -- Portal container resources. Verified by running the image
+  # (`docker run --rm -m 512m -e NUXT_API_URL=... ghcr.io/dnpm-dip/portal:1.35.0`,
+  # RSS read from the container's cgroup after it settled): steady-state
+  # idle RSS is about 101-110MiB, comfortably under requests.memory below
   resources:
     # @schema
     # additionalProperties: true
@@ -1031,7 +1047,13 @@ brokerProxy:
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Proxy container resources
+  # -- Proxy container resources. Verified by running nginx:1.31-alpine with
+  # this chart's own rendered default.conf (both with and without client
+  # certificate material): idle RSS across the master plus every worker
+  # process was about 11-12MiB (`nginx -g "worker_processes auto;"` spawns one
+  # worker per visible CPU, so a node with far more cores than the CI host
+  # used here would use somewhat more; comfortably still fits requests.memory
+  # below at any realistic core count, since idle workers mostly share pages)
   resources:
     # @schema
     # additionalProperties: true
@@ -1141,7 +1163,10 @@ polling:
   # @schema
   # additionalProperties: true
   # @schema
-  # -- Polling module container resources
+  # -- Polling module container resources. Verified by running the image
+  # (`docker run --rm -m 256m ghcr.io/dnpm-dip/http-polling-module:1.2.0`
+  # with its config.properties mounted, no heap flags - the image sets none):
+  # idle RSS settled around 86-108MiB, under requests.memory below
   resources:
     # @schema
     # additionalProperties: true

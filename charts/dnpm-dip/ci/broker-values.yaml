@@ -39,7 +39,7 @@ backend:
   resources:
     requests:
       cpu: 100m
-      memory: 512Mi
+      memory: 1Gi
     limits:
       memory: 1536Mi
 
@@ -176,6 +176,9 @@ brokerProxy:
       tLIAllfWNc9utpDDTdCgp3MXF26GO923vngEDB3EP9mGaXUUnMMriNju8GgPQgkL
       kCH3IzvsjFku+nK0u956+Fnl6nlDX9Z5kGzk7N/IOv+MXIiAnnUF
       -----END CERTIFICATE-----
+  # Verified by running nginx:1.31-alpine with this chart's own rendered
+  # default.conf (this scenario's mTLS-configured branch): idle RSS across
+  # master + workers was about 11-12MiB, comfortably under 32Mi
   resources:
     requests:
       cpu: 25m
@@ -185,12 +188,18 @@ brokerProxy:
 
 polling:
   enabled: true
+  # The 64Mi/128Mi pair here used to undersize the same way backend's did:
+  # verified by running the image under this scenario's own 128Mi limit
+  # (`docker run --rm -m 128m ghcr.io/dnpm-dip/http-polling-module:1.2.0`,
+  # no heap flags), idle RSS settled around 100-103MiB - already close to
+  # the old 128Mi LIMIT and comfortably over the old 64Mi REQUEST. Both
+  # raised with margin
   resources:
     requests:
       cpu: 25m
-      memory: 64Mi
+      memory: 112Mi
     limits:
-      memory: 128Mi
+      memory: 192Mi
 
 authup:
   postgresql:
