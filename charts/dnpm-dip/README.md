@@ -1,6 +1,6 @@
 # dnpm-dip
 
-![Version](https://img.shields.io/badge/Version-0.1.0?style=flat-square&color=informational) <!-- x-release-please-version -->
+![Version](https://img.shields.io/badge/Version-0.2.0?style=flat-square&color=informational) <!-- x-release-please-version -->
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.3.2](https://img.shields.io/badge/AppVersion-1.3.2-informational?style=flat-square)
 
 DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the DNPM broker It deploys:
