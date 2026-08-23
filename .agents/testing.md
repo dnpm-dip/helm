@@ -34,12 +34,16 @@ helm template test charts/dnpm-dip $BASE --set backend.connector.type=peer2peer 
 ```
 
 `backend.connector.type` defaults to `broker` and `brokerProxy.enabled`
-defaults to `true`, which needs a client certificate
-(`brokerProxy.tls.existingSecret` or `clientCert`/`clientKey`/`caChain`);
-the first two commands above set `brokerProxy.enabled=false` with an
-explicit `backend.connector.broker.baseUrl` to skip that requirement for a
-quick render (see `charts/dnpm-dip/ci/default-values.yaml` for the same
-pattern). The third command switches to `connector.type=peer2peer`, which
+defaults to `true`. A client certificate (`brokerProxy.tls.existingSecret`
+or `clientCert`/`clientKey`/`caChain`) is OPTIONAL, not required to render:
+with none set the proxy still deploys and starts, just without outbound
+mTLS to the broker (see `validations.yaml` "Broker forward proxy" and
+`DESIGN.md` 3.8). The first two commands above set `brokerProxy.enabled=false`
+with an explicit `backend.connector.broker.baseUrl` anyway, as the simplest
+render for a site that is not using the chart's own proxy at all (see
+`charts/dnpm-dip/ci/default-values.yaml` for the same pattern) - not because
+a bare `helm template test charts/dnpm-dip $BASE` would fail; it renders
+fine too. The third command switches to `connector.type=peer2peer`, which
 does not need the broker proxy at all.
 
 Zsh does not word-split an unquoted `$BASE` the way bash does - use a zsh
@@ -52,6 +56,26 @@ When verifying env wiring, grep the rendered ConfigMaps/Deployment for
 `AUTHUP_URL`, and check every `secretKeyRef` points at a Secret the same
 render actually creates. `helm template ... --show-only
 templates/backend/deployment.yaml` isolates one object.
+
+## The degraded broker-proxy state is a positive test, not a negative one
+
+`helm template t charts/dnpm-dip $BASE` (no other value set) must SUCCEED:
+`brokerProxy.enabled` defaults to `true` and no certificate is configured,
+which is the deliberately degraded-but-running state (see `validations.yaml`
+"Broker forward proxy" and `DESIGN.md` 3.8). Check the rendered broker-proxy
+Deployment has no `certs` volume/volumeMount and the ConfigMap's
+`default.conf` has none of `proxy_ssl_certificate`,
+`proxy_ssl_certificate_key`, `proxy_ssl_trusted_certificate`:
+
+```bash
+helm template t charts/dnpm-dip $BASE --show-only templates/broker-proxy/deployment.yaml | grep -c 'name: certs'   # must print 0
+helm template t charts/dnpm-dip $BASE --show-only templates/broker-proxy/configmap.yaml | grep -v '^\s*#' | grep -c 'proxy_ssl_certificate\|proxy_ssl_trusted_certificate'   # must print 0; excludes the explanatory nginx comment left in the degraded branch
+```
+
+Setting `brokerProxy.tls.existingSecret`, or all three of
+`clientCert`/`clientKey`/`caChain`, must bring both back (and add a
+`checksum/secret` annotation on the Deployment when the chart owns the
+Secret).
 
 ## Negative tests are part of the contract
 
@@ -72,9 +96,6 @@ helm template t charts/dnpm-dip $BASE --set authup.enabled=false                
 helm template t charts/dnpm-dip $BASE --set auth.existingSecret=x --set authup.auth.existingSecret=y   # mismatched shared Secret name
 helm template t charts/dnpm-dip $BASE --set backend.connector.type=peer2peer     # empty peers list
 helm template t charts/dnpm-dip $BASE --set backend.config.LOCAL_SITE=HACKED     # backend.config collision with a first-class env
-helm template t charts/dnpm-dip $BASE --set backend.connector.type=peer2peer \
-  --set 'backend.connector.peers[0].id=P' --set 'backend.connector.peers[0].name=P' \
-  --set 'backend.connector.peers[0].baseUrl=http://p.invalid'                     # broker proxy on (the default) without a certificate, in ANY topology
 helm template t charts/dnpm-dip $BASE --set brokerProxy.tls.clientCert=x          # partial certificate material (clientKey/caChain missing)
 helm template t charts/dnpm-dip $BASE --set brokerProxy.enabled=false --set backend.connector.broker.baseUrl=http://broker.invalid \
   --set global.dnpm.hostname=d.example.org --set backend.route.enabled=true \

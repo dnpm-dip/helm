@@ -1898,7 +1898,7 @@
         },
         "enabled": {
           "default": true,
-          "description": "Deploy the outbound proxy that handles client-certificate mTLS to the\nDNPM broker. Required for the broker connector unless\nbackend.connector.broker.baseUrl points at your own egress proxy",
+          "description": "Deploy the outbound proxy that handles client-certificate mTLS to the\nDNPM broker. Needed for the broker connector unless\nbackend.connector.broker.baseUrl points at your own egress proxy. With no\ncertificate configured in brokerProxy.tls (the default), the proxy still\ndeploys and starts, but outbound mTLS is disabled and the broker link\nwill not authenticate until brokerProxy.tls.existingSecret or\nclientCert/clientKey/caChain are set - see NOTES.txt after install",
           "required": [],
           "title": "enabled",
           "type": "boolean"
@@ -2207,7 +2207,7 @@
             },
             "existingSecret": {
               "default": "",
-              "description": "Existing Secret with the client certificate material. Keys:\ntls.crt, tls.key and ca-chain.pem",
+              "description": "Existing Secret with the client certificate material. Keys:\ntls.crt, tls.key and ca-chain.pem. All three of existingSecret,\nclientCert/clientKey/caChain unset is a valid, deliberately degraded\nstate: the proxy starts without mTLS rather than failing to render (see\nvalidations.yaml \"Broker forward proxy\"). Setting SOME but not all of\nclientCert/clientKey/caChain is a render error, not a degraded state",
               "required": [],
               "title": "existingSecret",
               "type": "string"

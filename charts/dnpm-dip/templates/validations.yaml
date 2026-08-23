@@ -71,23 +71,27 @@ heading rather than interleaving.
 
 {{/* -- Broker forward proxy -- */}}
 
-{{/* The proxy terminates outbound client-certificate mTLS; without a
-     certificate it cannot do the one job it exists for. Name both escapes:
-     brokerProxy.enabled=false for a site not on the broker (e.g. peer2peer),
-     or the certificate material for a site that is. This chart is
-     deliberately not zero-config here, and a helpful failure is the point.
+{{/* Client certificate material is OPTIONAL, deliberately mirroring the
+     reference docker-compose deployment (dnpm-dip/deployment), which ships
+     dummy PEMs precisely so `docker compose up` always starts: the
+     certificate is what authenticates the broker link, not what makes the
+     proxy start. brokerProxy.enabled=true with NO certificate material at
+     all (no existingSecret, none of clientCert/clientKey/caChain) renders
+     and boots: broker-proxy/configmap.yaml omits every proxy_ssl_* directive
+     that would otherwise reference a file nothing mounts, and
+     dnpm.brokerProxy.volumes (_broker-proxy.tpl) skips the certs Secret
+     volume to match. The broker link simply will not authenticate until real
+     certificates are supplied - NOTES.txt warns loudly, and so does the
+     README.
 
-     Deliberately NOT gated on connector.type: the proxy's Deployment mounts
-     the certificate Secret unconditionally (dnpm.brokerProxy.volumes in
-     _broker-proxy.tpl), so brokerProxy.enabled=true with connector.type
-     peer2peer used to render a pod referencing a Secret no template creates -
-     a pod stuck in ContainerCreating instead of a named render failure. A
-     forward proxy with no client certificate is useless in every topology. */}}
-{{- if .Values.brokerProxy.enabled -}}
-{{- if and (not .Values.brokerProxy.tls.existingSecret) (not .Values.brokerProxy.tls.clientCert) -}}
-{{- fail "dnpm-dip: the broker proxy needs a client certificate (brokerProxy.tls.existingSecret or brokerProxy.tls.clientCert/clientKey/caChain); set brokerProxy.enabled=false if this site is not connected to the broker" -}}
-{{- end -}}
-{{- end -}}
+     A PARTIALLY filled brokerProxy.tls (some but not all of
+     clientCert/clientKey/caChain) is still a render failure: that
+     combination can only be an operator typo, never a deliberate "not on the
+     broker yet" choice. Enforced in dnpm.brokerProxy.renderSecret
+     (_broker-proxy.tpl, named there so the missing key(s) surface next to
+     the Secret template that would otherwise render them empty), not
+     duplicated here - it fires on every render where brokerProxy.enabled is
+     true regardless of which template happens to evaluate it first. */}}
 {{/* Gated on brokerProxy.enabled too: the queue location only ever renders
      inside broker-proxy/configmap.yaml's outer brokerProxy.enabled guard, so
      without it this guard fired on the wrong cause (a missing host) when the

@@ -149,6 +149,19 @@ egress allow, or direct internet access).
 {{- end }}
 {{- end }}
 
+{{- if and .Values.brokerProxy.enabled (not .Values.brokerProxy.tls.existingSecret) (not .Values.brokerProxy.tls.clientCert) }}
+
+!! WARNING: outbound mTLS to the DNPM broker is NOT configured. The broker
+   forward proxy is running, but with no client certificate
+   (brokerProxy.tls.existingSecret or clientCert/clientKey/caChain unset) it
+   cannot authenticate to the broker, and it does not verify the broker's own
+   server certificate either. The proxy stays up and this node stays
+   reachable, but the broker link itself will not authenticate and federated
+   queries will not work until real certificates are supplied. This mirrors
+   the reference docker-compose deployment's dummy certificates: the node
+   runs, the federation does not.
+{{- end }}
+
 {{- if $apiUrl }}
 
 Changing backend.publicUrl / global.dnpm.hostname later changes HATEOAS_HOST:

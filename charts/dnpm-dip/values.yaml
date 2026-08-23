@@ -924,8 +924,12 @@ portal:
 
 brokerProxy:
   # -- Deploy the outbound proxy that handles client-certificate mTLS to the
-  # DNPM broker. Required for the broker connector unless
-  # backend.connector.broker.baseUrl points at your own egress proxy
+  # DNPM broker. Needed for the broker connector unless
+  # backend.connector.broker.baseUrl points at your own egress proxy. With no
+  # certificate configured in brokerProxy.tls (the default), the proxy still
+  # deploys and starts, but outbound mTLS is disabled and the broker link
+  # will not authenticate until brokerProxy.tls.existingSecret or
+  # clientCert/clientKey/caChain are set - see NOTES.txt after install
   enabled: true
   # -- Number of broker proxy replicas
   replicaCount: 1
@@ -941,7 +945,11 @@ brokerProxy:
   resolver: kube-dns.kube-system.svc.cluster.local
   tls:
     # -- Existing Secret with the client certificate material. Keys:
-    # tls.crt, tls.key and ca-chain.pem
+    # tls.crt, tls.key and ca-chain.pem. All three of existingSecret,
+    # clientCert/clientKey/caChain unset is a valid, deliberately degraded
+    # state: the proxy starts without mTLS rather than failing to render (see
+    # validations.yaml "Broker forward proxy"). Setting SOME but not all of
+    # clientCert/clientKey/caChain is a render error, not a degraded state
     existingSecret: ""
     # -- Client certificate (PEM) issued by the DNPM CA
     clientCert: ""

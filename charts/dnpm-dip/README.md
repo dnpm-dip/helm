@@ -12,6 +12,11 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
   `portal.enabled=false` for a headless, API-only node.
 - **broker forward proxy** (optional, `brokerProxy.enabled`) - terminates
   outbound client-certificate mTLS to the DNPM broker on the node's behalf.
+  With no certificate configured (`brokerProxy.tls.*`), the proxy still
+  deploys and starts, but the broker link will not authenticate until real
+  certificates are supplied (the chart's equivalent of the reference
+  docker-compose deployment's dummy certificates: the node runs, the
+  federation does not).
 - **HttpPollingModule** (optional, `polling.enabled`) - polls the broker
   proxy's queue for sites that cannot receive inbound federated-query
   callbacks directly.
@@ -25,10 +30,12 @@ DNPM:DIP node - API gateway, portal and the plumbing that connects a site to the
 ## Installing
 
 ```bash
-helm install my-node oci://ghcr.io/dnpm-dip/helm/dnpm-dip
+helm install my-node oci://ghcr.io/dnpm-dip/helm/dnpm-dip \
+  --set site.id=UKT --set site.name=Tuebingen
 # or
 helm repo add dnpm-dip https://dnpm-dip.github.io/helm
-helm install my-node dnpm-dip/dnpm-dip
+helm install my-node dnpm-dip/dnpm-dip \
+  --set site.id=UKT --set site.name=Tuebingen
 ```
 
 Both commands install the latest published chart version. This chart is
@@ -37,7 +44,10 @@ rather than tracking latest.
 
 `site.id` and `site.name` are required on every install: together they
 compose `LOCAL_SITE`, the identifier the DNPM broker uses for this node.
-Neither may contain a colon.
+Neither may contain a colon. No other value is required: the broker forward
+proxy deploys and starts without a certificate too, though the broker link
+will not authenticate until you set `brokerProxy.tls.*` (see "Typical
+production values" below).
 
 ## Typical production values
 
@@ -450,7 +460,7 @@ NOTES warning whenever generated credentials are in play.
 | brokerProxy.affinity | object | `{}` | Affinity (overrides the anti-affinity preset when set) |
 | brokerProxy.containerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"add":["CHOWN","SETUID","SETGID"],"drop":["ALL"]},"enabled":true,"readOnlyRootFilesystem":false,"runAsNonRoot":false,"runAsUser":0,"seccompProfile":{"type":"RuntimeDefault"}}` | Container security context. The nginx image runs as root and does not merely prefer to: started as uid 101 (the image's built-in "nginx" user) with this chart's own rendered config it exits immediately with `mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)`, because only the master process's own directories are root-owned. Verified by running the image, not by reading it. Running as root keeps the unprivileged worker processes the image's nginx.conf already declares. CHOWN, SETUID and SETGID are added back on top of `drop: ["ALL"]` because the master process needs them to hand the workers off to the image's own "nginx" user (uid 101): it chowns `/var/cache/nginx/*_temp` to that uid (CHOWN) and then each worker calls setuid()/setgid() to drop into it (SETUID, SETGID). Without all three the master either fails at startup (`chown(...) failed (1: Operation not permitted)`) or every worker dies immediately with "exited with fatal code 2 and cannot be respawned". Verified by running the image with exactly this capability set, not by reading it. |
 | brokerProxy.disableRestartOnChanges | bool | `false` | Skip the rolling restart when the config or certificate changes |
-| brokerProxy.enabled | bool | `true` | Deploy the outbound proxy that handles client-certificate mTLS to the DNPM broker. Required for the broker connector unless backend.connector.broker.baseUrl points at your own egress proxy |
+| brokerProxy.enabled | bool | `true` | Deploy the outbound proxy that handles client-certificate mTLS to the DNPM broker. Needed for the broker connector unless backend.connector.broker.baseUrl points at your own egress proxy. With no certificate configured in brokerProxy.tls (the default), the proxy still deploys and starts, but outbound mTLS is disabled and the broker link will not authenticate until brokerProxy.tls.existingSecret or clientCert/clientKey/caChain are set - see NOTES.txt after install |
 | brokerProxy.extraVolumeMounts | list | `[]` | Extra volume mounts (tpl-rendered) |
 | brokerProxy.extraVolumes | list | `[]` | Extra volumes (tpl-rendered) |
 | brokerProxy.hostAliases | list | `[]` | Pod host aliases |
@@ -479,7 +489,7 @@ NOTES warning whenever generated credentials are in play.
 | brokerProxy.tls.caChain | string | `""` | Certificate chain verifying the broker's server certificate (PEM) |
 | brokerProxy.tls.clientCert | string | `""` | Client certificate (PEM) issued by the DNPM CA |
 | brokerProxy.tls.clientKey | string | `""` | Client certificate key (PEM) |
-| brokerProxy.tls.existingSecret | string | `""` | Existing Secret with the client certificate material. Keys: tls.crt, tls.key and ca-chain.pem |
+| brokerProxy.tls.existingSecret | string | `""` | Existing Secret with the client certificate material. Keys: tls.crt, tls.key and ca-chain.pem. All three of existingSecret, clientCert/clientKey/caChain unset is a valid, deliberately degraded state: the proxy starts without mTLS rather than failing to render (see validations.yaml "Broker forward proxy"). Setting SOME but not all of clientCert/clientKey/caChain is a render error, not a degraded state |
 | brokerProxy.tolerations | list | `[]` | Tolerations |
 | brokerProxy.upstream | string | `"https://dnpm.medizin.uni-tuebingen.de"` | Broker base URL the proxy forwards to |
 | commonAnnotations | object | `{}` | Annotations added to every rendered object |

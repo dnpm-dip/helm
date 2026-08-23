@@ -11,6 +11,18 @@ A second server block, guarded by polling.enabled, is the intake listener
 for the polling module (strips /api and forwards to the backend). Keep this
 data key one nginx config so both server blocks land in the single file
 mounted at /etc/nginx/conf.d/default.conf.
+
+Client-certificate material (brokerProxy.tls.*) is OPTIONAL (validations.yaml
+"Broker forward proxy"). When dnpm.brokerProxy.tlsConfigured is false, the
+proxy_ssl_certificate/proxy_ssl_certificate_key/proxy_ssl_trusted_certificate
+directives are omitted entirely rather than pointed at files nothing mounts
+(nginx's master process fails to start if a referenced cert file is missing).
+proxy_ssl_verify is left unset in that case, which nginx defaults to "off":
+the proxy does not verify the broker's server certificate either. Both are
+the deliberately weaker, but starting, posture for a node with no certificate
+material yet - the equivalent of the reference docker-compose deployment's
+dummy PEMs, without shipping key material inside this chart. NOTES.txt and
+the README warn about it; nothing here silently succeeds.
 */}}
 {{- if .Values.brokerProxy.enabled }}
 apiVersion: v1
@@ -31,12 +43,22 @@ data:
       listen 9010;
 
       proxy_ssl_protocols TLSv1.3;
+      {{- if include "dnpm.brokerProxy.tlsConfigured" . }}
       proxy_ssl_certificate       /etc/nginx/certs/tls.crt;
       proxy_ssl_certificate_key   /etc/nginx/certs/tls.key;
       proxy_ssl_session_reuse     on;
       proxy_ssl_verify              on;
       proxy_ssl_trusted_certificate /etc/nginx/certs/ca-chain.pem;
       proxy_ssl_verify_depth        2;
+      {{- else }}
+      # No client certificate configured (brokerProxy.tls.*): outbound mTLS
+      # to the DNPM broker is disabled and the broker's server certificate is
+      # NOT verified (proxy_ssl_verify defaults to "off" with no
+      # proxy_ssl_trusted_certificate set). The proxy starts and forwards
+      # requests, but the broker will not authenticate this node until
+      # brokerProxy.tls.existingSecret or clientCert/clientKey/caChain are
+      # set. See NOTES.txt.
+      {{- end }}
       {{- if .Values.brokerProxy.queue.enabled }}
 
       # Proxy to the queue server at the broker that the http polling

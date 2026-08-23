@@ -507,6 +507,28 @@ the regex, falls through to `location /`, and reaches the broker literally as
 broker never served the queue at either form of that bare path, so no request
 that used to reach the queue stops reaching it.
 
+**Client certificate material is optional, not mandatory.** An earlier
+revision hard-failed the render whenever `brokerProxy.enabled` (the default)
+and no certificate was configured, on the reasoning that a proxy with no
+certificate cannot do the one job it exists for. That made a bare `helm
+install` - and the README's own install one-liners - unable to render at all,
+which the reference `dnpm-dip/deployment` compose stack does not do: it ships
+dummy PEMs under `certs/*.template.pem` precisely so `docker compose up`
+always starts, and the broker link simply does not authenticate until real
+certificates replace them. The chart now reaches the same outcome without
+shipping key material: `dnpm.brokerProxy.tlsConfigured` (`_broker-proxy.tpl`)
+is false when nothing is set, and in that state `broker-proxy/configmap.yaml`
+omits `proxy_ssl_certificate`/`proxy_ssl_certificate_key`/
+`proxy_ssl_trusted_certificate` rather than pointing them at a Secret nothing
+mounts, and `proxy_ssl_verify` is left unset (`off`, nginx's default) rather
+than `on` with no trust anchor. The proxy starts and forwards requests; the
+broker will not authenticate the connection, and it does not verify the
+broker's server certificate either - both loud in `NOTES.txt` and the README,
+never silent. A **partial** `brokerProxy.tls` (some but not all of
+`clientCert`/`clientKey`/`caChain`) is still a render failure
+(`dnpm.brokerProxy.renderSecret`): that combination can only be a typo, never
+a deliberate "not on the broker yet" choice.
+
 ### 3.9 Polling module
 
 `polling.enabled` renders the HttpPollingModule Deployment plus its

@@ -25,6 +25,11 @@
   `portal.enabled=false` for a headless, API-only node.
 - **broker forward proxy** (optional, `brokerProxy.enabled`) - terminates
   outbound client-certificate mTLS to the DNPM broker on the node's behalf.
+  With no certificate configured (`brokerProxy.tls.*`), the proxy still
+  deploys and starts, but the broker link will not authenticate until real
+  certificates are supplied (the chart's equivalent of the reference
+  docker-compose deployment's dummy certificates: the node runs, the
+  federation does not).
 - **HttpPollingModule** (optional, `polling.enabled`) - polls the broker
   proxy's queue for sites that cannot receive inbound federated-query
   callbacks directly.
@@ -38,10 +43,12 @@
 ## Installing
 
 ```bash
-helm install my-node oci://ghcr.io/dnpm-dip/helm/dnpm-dip
+helm install my-node oci://ghcr.io/dnpm-dip/helm/dnpm-dip \
+  --set site.id=UKT --set site.name=Tuebingen
 # or
 helm repo add dnpm-dip https://dnpm-dip.github.io/helm
-helm install my-node dnpm-dip/dnpm-dip
+helm install my-node dnpm-dip/dnpm-dip \
+  --set site.id=UKT --set site.name=Tuebingen
 ```
 
 Both commands install the latest published chart version. This chart is
@@ -50,7 +57,10 @@ rather than tracking latest.
 
 `site.id` and `site.name` are required on every install: together they
 compose `LOCAL_SITE`, the identifier the DNPM broker uses for this node.
-Neither may contain a colon.
+Neither may contain a colon. No other value is required: the broker forward
+proxy deploys and starts without a certificate too, though the broker link
+will not authenticate until you set `brokerProxy.tls.*` (see "Typical
+production values" below).
 
 ## Typical production values
 
